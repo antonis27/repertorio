@@ -68,6 +68,27 @@ export function serializeLine(l) {
 export const parseBody = (body) => String(body || '').split('\n').map(parseLine);
 export const serializeBody = (lines) => lines.map(serializeLine).join('\n');
 
+/**
+ * Αλλάζει το κείμενο μιας γραμμής και μετακινεί τις συγχορδίες ώστε να μείνουν πάνω στις ίδιες λέξεις:
+ * ό,τι είναι πριν από την αλλαγή μένει, ό,τι είναι μετά μετακινείται όσο μεγάλωσε/μίκρυνε το κείμενο.
+ */
+export function retextLine(line, text) {
+  const old = line.text || '';
+  let a = 0;
+  while (a < old.length && a < text.length && old[a] === text[a]) a++;
+  let b = 0;
+  while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+  const tailStart = old.length - b;
+  const delta = text.length - old.length;
+  const marks = line.marks.map((m) => {
+    let pos = m.pos;
+    if (pos >= tailStart && (pos > a || a === tailStart)) pos += delta; // μετά την αλλαγή: ακολουθεί το κείμενο
+    else if (pos > a) pos = a; // μέσα σε κείμενο που σβήστηκε: στην αρχή της αλλαγής
+    return { ...m, pos: Math.max(0, Math.min(pos, text.length)) };
+  });
+  return { ...line, text, marks };
+}
+
 /** Μεταφέρει μόνιμα όλες τις συγχορδίες του κειμένου κατά `steps` ημιτόνια (οι οδηγίες [*…] μένουν ίδιες). */
 export function transposeBody(body, steps, preferFlat) {
   if (!steps || body == null) return body;

@@ -534,3 +534,5 @@ body.stage .live-note { background: rgba(255, 177, 46, 0.12); color: #ffd28a; }
 .share-tip { display: none; }
 @media (pointer: coarse) { .share-tip { display: inline; } }
 #shareHint:not(:empty) { margin: 6px 0 12px; }
+.line-del { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.line-del .btn { justify-content: flex-start; }

@@ -671,7 +671,7 @@ async function renderSong(id) {
       ${ui.original ? `<div class="banner">Βλέπεις το <b>πρωτότυπο της πηγής</b>, πριν από τις διορθώσεις σου.
           <button class="btn sm" data-act="revert">Επαναφορά στο πρωτότυπο</button></div>` : ''}
       ${ui.text ? textEditorHtml() : `
-        ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία.</p>' : ''}
+        ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία. Για να διορθώσεις ή να σβήσεις στίχους, πάτα στη γραμμή → «✂ Γραμμή».</p>' : ''}
         <div id="sheet" class="sheet ${ui.edit && !ui.original ? 'editing' : ''}" style="font-size:${S.viewFontSize}px">
           ${mode === 'full'
             ? renderSheet(body, { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation, corrections })
@@ -821,6 +821,7 @@ async function renderSong(id) {
         <button class="tab on" data-tab="chord">Συγχορδία</button>
         <button class="tab" data-tab="cue">Οδηγία εδώ</button>
         <button class="tab" data-tab="line">Οδηγία γραμμής</button>
+        <button class="tab" data-tab="text">✂ Γραμμή</button>
       </div>
       <div id="tabBody">${chordFormHtml('')}</div>
       <div class="pop-actions"><span class="spacer"></span>
@@ -831,7 +832,10 @@ async function renderSong(id) {
       const doSave = async () => {
         const lines = P.parseBody(song.body);
         const l = lines[li];
-        if (mode === 'chord') {
+        if (mode === 'text') {
+          // Νέο κείμενο γραμμής· οι συγχορδίες μένουν στις ίδιες θέσεις (όσες χωράνε).
+          lines[li] = P.retextLine(l, pop.querySelector('#lt').value.replace(/\s+$/, ''));
+        } else if (mode === 'chord') {
           const v = pop.querySelector('#pv').value.trim();
           if (!v) return closePopover();
           l.marks.push({ pos, kind: 'chord', value: toStored(v) });
@@ -845,11 +849,38 @@ async function renderSong(id) {
         closePopover();
         await commit(P.serializeBody(lines));
       };
+      /** Σβήνει γραμμές (μία, από την αρχή ως εδώ, ή από εδώ ως το τέλος). Αναιρείται με ↶. */
+      const deleteLines = async (which) => {
+        const lines = P.parseBody(song.body);
+        const [from, to] = which === 'above' ? [0, li] : which === 'below' ? [li, lines.length - 1] : [li, li];
+        const n = to - from + 1;
+        if (n > 1 && !confirm(`Να σβηστούν ${n} γραμμές; (αναιρείται με ↶)`)) return;
+        lines.splice(from, n);
+        closePopover();
+        await commit(P.serializeBody(lines));
+        toast(n === 1 ? 'Η γραμμή σβήστηκε · ↶ για αναίρεση' : `Σβήστηκαν ${n} γραμμές · ↶ για αναίρεση`, 4000);
+      };
       const bindTab = () => {
         const body = pop.querySelector('#tabBody');
-        body.innerHTML = mode === 'chord' ? chordFormHtml('') : cueFormHtml('');
+        if (mode === 'text') {
+          const cur = P.parseBody(song.body)[li];
+          const total = P.parseBody(song.body).length;
+          body.innerHTML = `
+            <label>Κείμενο γραμμής<input id="lt" value="${esc(cur ? cur.text || '' : '')}" autocomplete="off" spellcheck="false"></label>
+            <div class="line-del">
+              <button class="btn sm danger" data-ld="one">🗑 Σβήσε αυτή τη γραμμή</button>
+              ${li > 0 ? `<button class="btn sm danger" data-ld="above">⤒ Σβήσε από την αρχή ως εδώ (${li + 1} γραμμές)</button>` : ''}
+              ${li < total - 1 ? `<button class="btn sm danger" data-ld="below">⤓ Σβήσε από εδώ ως το τέλος (${total - li} γραμμές)</button>` : ''}
+            </div>`;
+          body.querySelectorAll('[data-ld]').forEach((b) => (b.onclick = () => deleteLines(b.dataset.ld)));
+          body.querySelector('#lt').onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), doSave());
+          pop.querySelector('[data-p=ok]').textContent = 'Αποθήκευση';
+        } else {
+          body.innerHTML = mode === 'chord' ? chordFormHtml('') : cueFormHtml('');
+          pop.querySelector('[data-p=ok]').textContent = 'Προσθήκη';
+        }
         if (mode === 'chord') bindChordForm(pop, doSave);
-        else pop.querySelector('#cv').onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), doSave());
+        else if (mode !== 'text') pop.querySelector('#cv').onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), doSave());
         const f = body.querySelector('input');
         if (f) f.focus();
       };
@@ -2073,7 +2104,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.3</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.4</p>
   </main>`;
 
   app.onchange = async (e) => {
