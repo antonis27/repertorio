@@ -1,9 +1,9 @@
 // Service worker: η εφαρμογή ανοίγει και χωρίς internet (π.χ. στην πρόβα).
 // Πρώτα δίκτυο (για να παίρνεις πάντα την τελευταία έκδοση), αλλιώς από την cache της συσκευής.
-const CACHE = 'repertorio-v6';
+const CACHE = 'repertorio-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/db.js', 'js/sync.js', 'js/gdrive.js', 'js/midi.js', 'js/chords.js', 'js/chordpro.js', 'js/render.js',
+  'js/app.js', 'js/db.js', 'js/sync.js', 'js/gdrive.js', 'js/midi.js', 'js/share.js', 'js/chords.js', 'js/chordpro.js', 'js/render.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

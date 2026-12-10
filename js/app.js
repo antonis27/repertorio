@@ -4,6 +4,7 @@ import { getToken, driveApi, forgetToken, KEEP as DRIVE_KEEP } from './gdrive.js
 import { createMidi, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
 import * as C from './chords.js';
 import * as P from './chordpro.js';
+import { readShared } from './share.js';
 import { renderSheet, renderGuide, esc, CUE_TYPES, parseCue, formatCue } from './render.js';
 
 const app = document.getElementById('app');
@@ -364,7 +365,12 @@ async function renderLibrary() {
 }
 
 // ---------------- Νέο τραγούδι / εισαγωγή ----------------
+/** Ό,τι ήρθε από «Κοινοποίηση → Ρεπερτόριο», για να γεμίσει τη σελίδα «Νέο τραγούδι». */
+let pendingShare = null;
+
 function renderImport() {
+  const shared = pendingShare;
+  pendingShare = null;
   app.innerHTML = `
   <header class="topbar">
     <a class="btn icon" href="#/" title="Πίσω" aria-label="Πίσω">←</a>
@@ -372,7 +378,9 @@ function renderImport() {
   </header>
   <main class="container import">
     <p class="help">Αντίγραψε το τραγούδι από το kithara.gr ή από άλλο site, με τις συγχορδίες πάνω από τους στίχους, και επικόλλησέ το εδώ.
-    Η εφαρμογή βάζει κάθε συγχορδία πάνω στη σωστή συλλαβή. Δέχεται και κείμενο ChordPro.</p>
+    Η εφαρμογή βάζει κάθε συγχορδία πάνω στη σωστή συλλαβή. Δέχεται και κείμενο ChordPro.
+    <span class="share-tip">Στο tablet/κινητό: επίλεξε το κείμενο στο site και πάτα <b>Κοινοποίηση → Ρεπερτόριο</b>.</span></p>
+    <div id="shareHint"></div>
     <div class="grid2">
       <div class="col">
         <label>Τίτλος<input id="title" autocomplete="off"></label>
@@ -426,6 +434,17 @@ function renderImport() {
       timer = setTimeout(refresh, 150);
     }
   };
+  if (shared) {
+    if (shared.title) $('#title').value = shared.title;
+    if (shared.source) $('#source').value = shared.source;
+    $('#src').value = shared.text;
+    refresh();
+    const hasChords = last && last.stats.chords > 0;
+    $('#shareHint').innerHTML = hasChords
+      ? '<div class="hint">📥 Ήρθε από κοινοποίηση. Έλεγξε την προεπισκόπηση, συμπλήρωσε τίτλο/καλλιτέχνη και πάτα «Αποθήκευση».</div>'
+      : `<div class="banner">${shared.text ? 'Το κείμενο που ήρθε δεν έχει συγχορδίες.' : 'Ήρθε μόνο ο σύνδεσμος της σελίδας, χωρίς το τραγούδι.'}
+          Στο site <b>επίλεξε</b> το τραγούδι (συγχορδίες και στίχους μαζί) και μετά πάτα <b>Κοινοποίηση → Ρεπερτόριο</b>.</div>`;
+  }
   app.onchange = async (e) => {
     if (e.target.id !== 'files') return;
     const files = [...e.target.files];
@@ -2208,6 +2227,14 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+// Άνοιγμα από «Κοινοποίηση»: τα δεδομένα πάνε στο «Νέο τραγούδι» και η διεύθυνση καθαρίζει.
+{
+  const shared = readShared(location.search);
+  if (shared) {
+    pendingShare = shared;
+    history.replaceState(null, '', location.pathname.replace(/index\.html$/, '') + '#/import');
+  }
+}
 route();
 sync.schedule(500);
 if (midi.cfg().enabled) midi.connect().catch(() => {});

@@ -531,3 +531,6 @@ body.stage .live-note { background: rgba(255, 177, 46, 0.12); color: #ffd28a; }
   .fab.next { padding: 6px 6px 6px 16px; max-width: 72vw; }
   .fab-arrow { width: 40px; height: 40px; }
 }
+.share-tip { display: none; }
+@media (pointer: coarse) { .share-tip { display: inline; } }
+#shareHint:not(:empty) { margin: 6px 0 12px; }
