@@ -27,7 +27,9 @@ grant select, insert, update, delete on public.items to authenticated;
 -- Ο server βάζει την ώρα του σε κάθε αλλαγή, και δεν αφήνει μια παλιότερη
 -- έκδοση να γράψει πάνω σε νεότερη (π.χ. από συσκευή που ήταν καιρό offline).
 create or replace function public.items_before_write() returns trigger
-language plpgsql as $$
+language plpgsql
+set search_path = ''
+as $$
 begin
   if tg_op = 'UPDATE' and new.changed_at < old.changed_at then
     return null;
