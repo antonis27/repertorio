@@ -1,5 +1,6 @@
 import { db, lists } from './db.js';
 import { createSync } from './sync.js';
+import { SUPABASE } from './config.js';
 import { getToken, driveApi, forgetToken, KEEP as DRIVE_KEEP } from './gdrive.js';
 import { createMidi, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
 import * as C from './chords.js';
@@ -263,7 +264,20 @@ function cleanupPage() {
   document.body.classList.remove('play-mode', 'stage', 'bar-hidden');
 }
 
+/** Επιστροφή από τον σύνδεσμο επιβεβαίωσης του email: η διεύθυνση έχει κωδικούς (#access_token=…) που δεν κρατάμε. */
+function handleAuthReturn() {
+  const h = location.hash;
+  if (!/^#(access_token|error)=|[#&]error_description=/.test(h)) return;
+  const q = new URLSearchParams(h.slice(1));
+  history.replaceState(null, '', location.pathname + location.search + '#/settings');
+  setTimeout(() => {
+    if (q.get('error_description')) toast('Ο σύνδεσμος δεν δούλεψε: ' + q.get('error_description').replace(/\+/g, ' '), 7000);
+    else toast('✓ Το email επιβεβαιώθηκε. Τώρα πάτα «Σύνδεση» με το email και τον κωδικό σου.', 7000);
+  }, 300);
+}
+
 async function route() {
+  handleAuthReturn();
   cleanupPage();
   const parts = (location.hash.slice(1) || '/').split('/').filter(Boolean);
   window.scrollTo(0, 0);
@@ -1985,17 +1999,17 @@ function syncSectionHtml() {
     return `
       <h2>Συγχρονισμός</h2>
       ${st.message ? `<p class="warn small">${esc(st.message)}</p>` : ''}
-      <p class="small muted">Συνδέσου με τον λογαριασμό σου. Την πρώτη φορά πάτα «Νέος λογαριασμός»· θα σου έρθει email επιβεβαίωσης.</p>
+      <p class="small muted">Ίδια τραγούδια και λίστες σε όλες τις συσκευές. Συνδέσου με τον λογαριασμό σου.
+        Την πρώτη φορά πάτα «Νέος λογαριασμός»: θα σου έρθει email επιβεβαίωσης, πατάς τον σύνδεσμο και μετά «Σύνδεση».</p>
       <form id="syncAuth" class="stack">
         <label class="field"><span>Email</span><input name="email" type="email" autocomplete="username" value="${esc(c.email)}" required></label>
         <label class="field"><span>Κωδικός</span><input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
         <div class="row-actions">
           <button class="btn primary" value="signin">Σύνδεση</button>
           <button class="btn" value="signup">Νέος λογαριασμός</button>
-          <button type="button" class="btn sm" data-act="syncReset">Άλλο project</button>
         </div>
       </form>
-      <p class="small muted">${esc(c.url)}</p>`;
+      ${c.url === SUPABASE.url ? '' : `<p class="small muted">${esc(c.url)} · <button type="button" class="btn sm" data-act="syncReset">Πίσω στο κανονικό project</button></p>`}`;
   }
   return `
     <h2>Συγχρονισμός</h2>
@@ -2242,6 +2256,7 @@ function demoSong() {
 // ---------------- Συγχρονισμός ----------------
 let remoteHook = null; // η τρέχουσα σελίδα αποφασίζει τι κάνει όταν έρθουν αλλαγές
 const sync = createSync({
+  defaults: SUPABASE,
   stores: [db, lists],
   storage: localStorage,
   onStatus: paintSync,
@@ -2305,6 +2320,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+handleAuthReturn();
 // Άνοιγμα από «Κοινοποίηση»: τα δεδομένα πάνε στο «Νέο τραγούδι» και η διεύθυνση καθαρίζει.
 {
   const shared = readShared(location.search);

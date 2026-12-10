@@ -35,19 +35,23 @@ function friendly(raw) {
   return raw || 'Άγνωστο σφάλμα';
 }
 
-export function createSync({ stores, storage, fetchFn = (...a) => fetch(...a), now = () => Date.now(), onStatus = () => {}, onRemote = () => {} }) {
+export function createSync({ stores, storage, defaults = null, fetchFn = (...a) => fetch(...a), now = () => Date.now(), onStatus = () => {}, onRemote = () => {} }) {
   const byKind = Object.fromEntries(stores.map((s) => [s.kind, s]));
   let status = { state: 'off', message: '' };
   let running = null;
   let again = false;
   let timer = null;
 
+  // Το project που είναι ενσωματωμένο στην εφαρμογή, εκτός αν ο χρήστης έχει βάλει άλλο.
+  const base = defaults && defaults.url && defaults.key ? { url: defaults.url, key: defaults.key } : {};
   const cfg = () => {
+    let stored = {};
     try {
-      return JSON.parse(storage.getItem(CFG_KEY)) || {};
+      stored = JSON.parse(storage.getItem(CFG_KEY)) || {};
     } catch {
-      return {};
+      /* χαλασμένες ρυθμίσεις */
     }
+    return stored.url && stored.key ? stored : { ...stored, ...base };
   };
   const saveCfg = (patch) => {
     const c = { ...cfg(), ...patch };
@@ -136,7 +140,9 @@ export function createSync({ stores, storage, fetchFn = (...a) => fetch(...a), n
   }
 
   async function signUp(email, password) {
-    const d = await request('/auth/v1/signup', { method: 'POST', auth: false, body: { email, password } });
+    // Ο σύνδεσμος επιβεβαίωσης στο email γυρίζει σε αυτή τη σελίδα (αρκεί να είναι στη λίστα του project, π.χ. ως Site URL).
+    const back = typeof location !== 'undefined' && /^https?:/.test(location.protocol) ? '?redirect_to=' + encodeURIComponent(location.origin + location.pathname) : '';
+    const d = await request('/auth/v1/signup' + back, { method: 'POST', auth: false, body: { email, password } });
     saveCfg({ email });
     if (d && d.access_token) {
       storeSession(d);
