@@ -20,6 +20,7 @@ const DEFAULTS = {
   playFontSize: 24,
   scrollSpeed: 30,
   viewMode: 'full', // 'full' | 'guide' | 'lyrics'
+  stageTheme: true, // μαύρο «σκηνικό» θέμα στο παίξιμο και στο live
 };
 let S = { ...DEFAULTS };
 try {
@@ -208,7 +209,7 @@ function cleanupPage() {
   teardown = [];
   app.onclick = app.oninput = app.onchange = app.onsubmit = null;
   remoteHook = null;
-  document.body.classList.remove('play-mode');
+  document.body.classList.remove('play-mode', 'stage', 'bar-hidden');
 }
 
 async function route() {
@@ -316,11 +317,18 @@ async function renderLibrary() {
     list.innerHTML = res.length
       ? res
           .map(
-            (s) => `<li><a href="#/song/${s.id}">
-          <div class="t">${s.favorite ? '<span class="star">★</span> ' : ''}${esc(s.title)}</div>
-          <div class="sub">${esc([s.artist, s.key && 'Τον. ' + C.displayChord(s.key, S.notation), s.rhythm].filter(Boolean).join(' · '))}</div>
-          ${(s.tags || []).length ? `<div class="tags">${s.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
-        </a><span class="badge st-${s.status}">${STATUS[s.status] || ''}</span></li>`,
+            (s) => `<li><a class="card" href="#/song/${s.id}">
+          <span class="keychip ${s.key ? '' : 'none'}" title="Τονικότητα">${esc(s.key ? C.displayChord(s.key, S.notation) : '—')}</span>
+          <span class="card-main">
+            <span class="t">${esc(s.title)}${s.favorite ? ' <span class="star" title="Αγαπημένο">★</span>' : ''}</span>
+            <span class="sub">${esc([s.artist, s.rhythm, s.tempo && '♩ ' + s.tempo].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
+            <span class="meta">
+              <span class="badge st-${s.status}">${STATUS[s.status] || ''}</span>
+              ${s.nord ? `<span class="tag nord-chip">🎹 ${esc(programLabel(s.nord))}</span>` : ''}
+              ${(s.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+            </span>
+          </span>
+        </a></li>`,
           )
           .join('')
       : '<li class="empty-state">Δεν βρέθηκε τραγούδι.</li>';
@@ -1044,13 +1052,23 @@ async function renderPlay(id, live = null) {
     return;
   }
   document.body.classList.add('play-mode');
-  const st = { cols: false, scrolling: false };
+  document.body.classList.toggle('stage', !!S.stageTheme);
+  const st = { cols: false, scrolling: false, more: false };
   const exitHref = live ? `#/list/${live.list.id}` : `#/song/${song.id}`;
   const liveNote = live ? live.list.items[live.index].note : '';
   const goTo = (i) => {
     if (!live || i < 0 || i >= live.list.items.length) return;
     location.replace(`#/list/${live.list.id}/play/${i}`); // χωρίς να γεμίζει το ιστορικό του browser
   };
+  /** Μεγάλα κουμπιά κάτω, για να αλλάζεις τραγούδι εύκολα ενώ κρατάς όργανο. */
+  function liveFabHtml() {
+    const nxt = live.list.items[live.index + 1];
+    return `<div class="live-fab">
+      <button class="fab prev" data-act="prev" ${live.index > 0 ? '' : 'disabled'} aria-label="Προηγούμενο τραγούδι">‹</button>
+      <button class="fab next" data-act="next" ${nxt ? '' : 'disabled'} aria-label="Επόμενο τραγούδι">
+        ${nxt ? `<span class="fab-lbl">Επόμενο</span><b>${esc(live.titles.get(nxt.songId) || '—')}</b>` : '<b>Τέλος λίστας</b>'}<span class="fab-arrow">›</span></button>
+    </div>`;
+  }
   function nextSongHtml() {
     const nxt = live.list.items[live.index + 1];
     if (!nxt) return '<div class="next-song muted">Τέλος λίστας 🎉</div>';
@@ -1101,14 +1119,19 @@ async function renderPlay(id, live = null) {
         <span class="muted small">${esc([keyShown && 'Τον. ' + keyShown, song.capo ? 'Capo ' + song.capo : '', song.rhythm].filter(Boolean).join(' · '))}</span></div>
       <div class="pb-controls">
         ${song.nord ? `<button class="btn sm nord-btn" data-act="nord" title="Στείλε τον ήχο στο Nord">🎹 ${esc(programLabel(song.nord))}</button>` : ''}
-        <button class="btn sm" data-act="fs-">A−</button><button class="btn sm" data-act="fs+">A+</button>
-        <button class="btn sm" data-act="tr-1" title="Transpose κάτω">♭</button><span class="val">${signed(song.transpose || 0)}</span><button class="btn sm" data-act="tr+1" title="Transpose πάνω">♯</button>
         ${viewModeSwitch(S.viewMode)}
-        <button class="btn sm ${st.cols ? 'on' : ''}" data-act="cols" title="Δύο στήλες">2 στ.</button>
-        <button class="btn sm ${st.scrolling ? 'on' : ''}" data-act="scroll" title="Αυτόματη κύλιση (Space)">${st.scrolling ? '⏸' : '⏬'}</button>
-        <button class="btn sm" data-act="sp-">−</button><span class="val" title="Ταχύτητα κύλισης">${S.scrollSpeed}</span><button class="btn sm" data-act="sp+">+</button>
+        <button class="btn sm ${st.scrolling ? 'on' : ''}" data-act="scroll" title="Αυτόματη κύλιση (Space)">${st.scrolling ? '⏸' : '⏬'}<span class="hide-narrow"> Κύλιση</span></button>
+        <button class="btn sm ${st.more ? 'on' : ''}" data-act="more" title="Περισσότερα" aria-expanded="${st.more}">⋯</button>
       </div>
+      ${st.more ? `<div class="pb-more">
+        <span class="grp"><span class="lbl">Μέγεθος</span><button class="btn sm" data-act="fs-">A−</button><span class="val">${S.playFontSize}</span><button class="btn sm" data-act="fs+">A+</button></span>
+        <span class="grp"><span class="lbl">Τόνος</span><button class="btn sm" data-act="tr-1" title="Transpose κάτω">♭</button><span class="val">${signed(song.transpose || 0)}</span><button class="btn sm" data-act="tr+1" title="Transpose πάνω">♯</button></span>
+        <span class="grp"><span class="lbl">Κύλιση</span><button class="btn sm" data-act="sp-">−</button><span class="val" title="Ταχύτητα κύλισης">${S.scrollSpeed}</span><button class="btn sm" data-act="sp+">+</button></span>
+        <button class="btn sm ${st.cols ? 'on' : ''}" data-act="cols" title="Δύο στήλες">2 στήλες</button>
+        <button class="btn sm ${S.stageTheme ? 'on' : ''}" data-act="stage" title="Μαύρο φόντο για τη σκηνή">🌙 Σκηνή</button>
+      </div>` : ''}
     </div>
+    ${live ? liveFabHtml() : ''}
     <main class="play-sheet ${st.cols ? 'cols' : ''}" style="font-size:${S.playFontSize}px">
       ${liveNote ? `<div class="play-notes live-note">🎤 ${esc(liveNote)}</div>` : ''}
       ${song.notes ? `<div class="play-notes">${esc(song.notes)}</div>` : ''}
@@ -1133,7 +1156,13 @@ async function renderPlay(id, live = null) {
     const nordCue = e.target.closest('[data-nord]');
     if (nordCue) return sendNord(nordCue.dataset.nord, nordCue);
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (!act) return;
+    if (!act) {
+      // Πάτημα πάνω στο τραγούδι: εμφανίζει/κρύβει τη μπάρα (στο θέμα σκηνής).
+      if (S.stageTheme && e.target.closest('.play-sheet') && !e.target.closest('a,button,input,select')) {
+        document.body.classList.toggle('bar-hidden');
+      }
+      return;
+    }
     if (act === 'fs-' || act === 'fs+') {
       S.playFontSize = Math.max(12, Math.min(60, S.playFontSize + (act === 'fs+' ? 2 : -2)));
       saveSettings();
@@ -1144,6 +1173,13 @@ async function renderPlay(id, live = null) {
       S.viewMode = act.slice(3);
       saveSettings();
     } else if (act === 'cols') st.cols = !st.cols;
+    else if (act === 'more') st.more = !st.more;
+    else if (act === 'stage') {
+      S.stageTheme = !S.stageTheme;
+      saveSettings();
+      document.body.classList.toggle('stage', S.stageTheme);
+      document.body.classList.remove('bar-hidden');
+    }
     else if (act === 'scroll') return toggleScroll();
     else if (act === 'next' || act === 'prev') return goTo(live.index + (act === 'next' ? 1 : -1));
     else if (act === 'nord') return sendNord(programLabel(song.nord), e.target.closest('button'));
@@ -1166,6 +1202,19 @@ async function renderPlay(id, live = null) {
   const onVis = () => {
     if (document.visibilityState === 'visible') requestWakeLock();
   };
+  // Θέμα σκηνής: η μπάρα κρύβεται όταν κυλάει προς τα κάτω και ξαναβγαίνει όταν ανεβαίνεις.
+  let lastY = window.scrollY;
+  const onScroll = () => {
+    const y = window.scrollY;
+    if (!S.stageTheme || st.more) {
+      lastY = y;
+      return;
+    }
+    if (y > lastY + 6 && y > 80) document.body.classList.add('bar-hidden');
+    else if (y < lastY - 6 || y < 40) document.body.classList.remove('bar-hidden');
+    lastY = y;
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', onVis);
   requestWakeLock();
@@ -1190,6 +1239,7 @@ async function renderPlay(id, live = null) {
   teardown.push(() => {
     offMidi();
     stopScroll();
+    window.removeEventListener('scroll', onScroll);
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onVis);
     if (wakeLock) wakeLock.release().catch(() => {});
@@ -1369,10 +1419,19 @@ async function renderMidi() {
 }
 
 // ---------------- Λίστες για live ----------------
+const NAV_ICONS = {
+  songs: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+  lists: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
+};
+/** Καρτέλες: πάνω στον υπολογιστή, κάτω μπάρα σε tablet/κινητό (το CSS αποφασίζει). */
 function navTabs(active) {
+  const item = (key, href, label, cls = '') =>
+    `<a href="${href}" class="${cls} ${active === key ? 'on' : ''}" ${active === key ? 'aria-current="page"' : ''}>${NAV_ICONS[key]}<span>${label}</span></a>`;
   return `<nav class="navtabs">
-    <a href="#/" class="${active === 'songs' ? 'on' : ''}">Τραγούδια</a>
-    <a href="#/lists" class="${active === 'lists' ? 'on' : ''}">Λίστες live</a>
+    ${item('songs', '#/', 'Τραγούδια')}
+    ${item('lists', '#/lists', 'Λίστες live')}
+    ${item('settings', '#/settings', 'Ρυθμίσεις', 'nav-only-touch')}
   </nav>`;
 }
 const todayIso = () => {
@@ -1864,9 +1923,10 @@ async function renderSettings() {
 
   app.innerHTML = `
   <header class="topbar">
-    <a class="btn icon" href="#/" title="Πίσω" aria-label="Πίσω">←</a>
+    <a class="btn icon back-desk" href="#/" title="Πίσω" aria-label="Πίσω">←</a>
     <h1>Ρυθμίσεις</h1>
   </header>
+  ${navTabs('settings')}
   <main class="container settings">
     <section>
       <h2>Συγχορδίες</h2>
@@ -1878,6 +1938,7 @@ async function renderSettings() {
     <section>
       <h2>Εμφάνιση</h2>
       <div class="field"><span>Θέμα</span>${radio('theme', [['auto', 'Όπως η συσκευή'], ['light', 'Ανοιχτό'], ['dark', 'Σκούρο']])}</div>
+      <div class="field"><span>Παίξιμο και live</span><label class="chk"><input type="checkbox" name="stageTheme" ${S.stageTheme ? 'checked' : ''}> Θέμα σκηνής: μαύρο φόντο, έντονες συγχορδίες, η μπάρα κρύβεται όσο παίζεις</label></div>
       <div class="field"><span>Μέγεθος γραμμάτων (προβολή)</span><input type="range" name="viewFontSize" min="12" max="32" value="${S.viewFontSize}"> <output>${S.viewFontSize}</output></div>
     </section>
     <section id="syncSection">${syncSectionHtml()}</section>
@@ -1901,7 +1962,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.1</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.2</p>
   </main>`;
 
   app.onchange = async (e) => {
