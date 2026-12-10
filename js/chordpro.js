@@ -1,5 +1,5 @@
 // ChordPro: ανάλυση/σειριοποίηση γραμμών, μεταδεδομένα, μετατροπή από "συγχορδίες πάνω από στίχους".
-import { isChord, normalizeChordInput } from './chords.js';
+import { isChord, normalizeChordInput, transposeChord } from './chords.js';
 
 const ALIASES = {
   t: 'title', st: 'subtitle', c: 'comment', ci: 'comment_italic', cb: 'comment_box',
@@ -67,6 +67,16 @@ export function serializeLine(l) {
 
 export const parseBody = (body) => String(body || '').split('\n').map(parseLine);
 export const serializeBody = (lines) => lines.map(serializeLine).join('\n');
+
+/** Μεταφέρει μόνιμα όλες τις συγχορδίες του κειμένου κατά `steps` ημιτόνια (οι οδηγίες [*…] μένουν ίδιες). */
+export function transposeBody(body, steps, preferFlat) {
+  if (!steps || body == null) return body;
+  return serializeBody(
+    parseBody(body).map((l) =>
+      l.type !== 'lyric' ? l : { ...l, marks: l.marks.map((m) => (m.kind === 'chord' ? { ...m, value: transposeChord(m.value, steps, preferFlat) } : m)) },
+    ),
+  );
+}
 
 export function collectChords(body) {
   const out = [];

@@ -117,15 +117,72 @@ export function prefersFlat(key, steps, setting, chordsInSong = []) {
   return flats > sharps;
 }
 
-/** Εκτίμηση τονικότητας: τα περισσότερα τραγούδια τελειώνουν στην τονική. */
+// Συγχορδίες που ανήκουν σε κάθε τονικότητα (απόσταση από την τονική · true = ελάσσονα).
+// Στην ελάσσονα μετράει και η μείζονα δεσπόζουσα (E/E7 στο Am), πολύ συχνή στην ελληνική μουσική.
+const MAJOR_DEGREES = [[0, false], [2, true], [4, true], [5, false], [7, false], [9, true]];
+const MINOR_DEGREES = [[0, true], [3, false], [5, true], [7, false], [7, true], [8, false], [10, false]];
+
+/**
+ * Εκτίμηση τονικότητας από τις συγχορδίες του τραγουδιού: για κάθε πιθανή τονικότητα μετράει πόσες
+ * συγχορδίες της ανήκουν, με βάρος στην τονική συγχορδία και σε αυτές που ανοίγουν και κλείνουν το τραγούδι.
+ */
 export function guessKey(chords) {
-  for (let i = chords.length - 1; i >= 0; i--) {
-    const p = parseChord(normalizeChordInput(chords[i]));
+  const parsed = [];
+  for (const c of chords) {
+    const p = parseChord(normalizeChordInput(c));
     if (!p) continue;
-    const minor = /^(m(?!aj)|min)/.test(p.quality);
-    return p.root + p.acc + (minor ? 'm' : '');
+    parsed.push({ idx: noteIndex(p.root, p.acc), minor: /^(m(?!aj)|min|-)/.test(p.quality), root: p.root + p.acc });
   }
-  return '';
+  if (!parsed.length) return '';
+  const first = parsed[0];
+  const last = parsed[parsed.length - 1];
+  let best = null;
+  for (let tonic = 0; tonic < 12; tonic++) {
+    for (const minor of [false, true]) {
+      const degrees = minor ? MINOR_DEGREES : MAJOR_DEGREES;
+      const isTonic = (c) => c.idx === tonic && c.minor === minor;
+      let score = 0;
+      for (const c of parsed) {
+        if (degrees.some(([d, m]) => mod12(c.idx - tonic) === d && c.minor === m)) score += 1;
+        if (isTonic(c)) score += 1.5;
+      }
+      if (isTonic(last)) score += 4;
+      if (isTonic(first)) score += 2;
+      if (!best || score > best.score) best = { score, tonic, minor };
+    }
+  }
+  // Γραφή όπως στο τραγούδι (A# ή Bb), αλλιώς με ♭ αν το τραγούδι έχει περισσότερα ♭.
+  const written = parsed.find((c) => c.idx === best.tonic);
+  const flats = parsed.filter((c) => /b$/.test(c.root)).length;
+  const sharps = parsed.filter((c) => /#$/.test(c.root)).length;
+  const name = written ? written.root : (flats > sharps ? FLAT_NAMES : SHARP_NAMES)[best.tonic];
+  return name + (best.minor ? 'm' : '');
+}
+
+/**
+ * Πόσα ημιτόνια από τη μία τονικότητα στην άλλη (από −5 έως +6).
+ * Αν η μία είναι μείζονα και η άλλη ελάσσονα, συγκρίνονται οι σχετικές (Am = C).
+ */
+export function keySteps(fromKey, toKey) {
+  const a = parseKey(fromKey);
+  const b = parseKey(toKey);
+  if (!a || !b) return null;
+  const rel = (k) => (k.minor ? k.index + 3 : k.index);
+  const d = mod12(rel(b) - rel(a));
+  return d > 6 ? d - 12 : d;
+}
+
+/** Οι 24 τονικότητες, με τη συνηθισμένη γραφή τους. */
+export const ALL_KEYS = [
+  'C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B',
+  'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm',
+];
+
+/** Αν δύο τονικότητες είναι ίδιες (π.χ. A#m = Bbm). */
+export function sameKey(a, b) {
+  const x = parseKey(a);
+  const y = parseKey(b);
+  return !!x && !!y && x.index === y.index && x.minor === y.minor;
 }
 
 export function transposeKey(key, steps, preferFlat) {

@@ -202,6 +202,56 @@ function openModal(html, bind) {
   return dlg;
 }
 
+/**
+ * Όταν ο χρήστης γράφει άλλη τονικότητα: μεταφέρονται και οι συγχορδίες ή αλλάζει μόνο η ετικέτα;
+ * `from` = η τονικότητα στην οποία είναι γραμμένες οι συγχορδίες (εκτίμηση, διορθώνεται στο παράθυρο).
+ * Επιστρέφει { action: 'move' | 'label' | 'cancel', steps, from }.
+ */
+function askKeyChange(from, to) {
+  const d = (k) => C.displayChord(k, S.notation);
+  const opts = C.ALL_KEYS.map((k) => `<option value="${k}" ${C.sameKey(k, from) ? 'selected' : ''}>${esc(d(k))}</option>`).join('');
+  return new Promise((resolve) => {
+    openModal(
+      `<form method="dialog" class="key-form">
+        <h2>Νέα τονικότητα: ${esc(d(to))}</h2>
+        <label>Οι συγχορδίες τώρα είναι σε
+          <select name="from">${C.parseKey(from) ? '' : '<option value="">— διάλεξε —</option>'}${opts}</select></label>
+        <p class="small muted">Το βρήκα από τις ίδιες τις συγχορδίες. Αν δεν είναι σωστό, διόρθωσέ το.</p>
+        <div class="stack">
+          <button class="btn primary" value="move" id="kMove"></button>
+          <button class="btn" value="label">Μόνο διόρθωση της τονικότητας<span class="small muted">&nbsp;(οι συγχορδίες μένουν ίδιες)</span></button>
+          <button class="btn" value="cancel" formnovalidate>Άκυρο</button>
+        </div>
+      </form>`,
+      (dlg) => {
+        const sel = dlg.querySelector('[name=from]');
+        const btn = dlg.querySelector('#kMove');
+        const upd = () => {
+          const st = C.keySteps(sel.value, to);
+          btn.disabled = st === null || st === 0;
+          btn.textContent =
+            st === null ? 'Μετέφερε τις συγχορδίες' : st === 0 ? 'Οι συγχορδίες είναι ήδη σε αυτή την τονικότητα'
+              : `Μετέφερε τις συγχορδίες σε ${d(to)} (${st > 0 ? '+' : ''}${st} ημιτόνια)`;
+        };
+        sel.onchange = upd;
+        upd();
+        dlg.onclose = () => {
+          const from2 = sel.value;
+          resolve({ action: dlg.returnValue || 'cancel', steps: C.keySteps(from2, to) || 0, from: from2 });
+        };
+      },
+    );
+  });
+}
+
+/** Μεταφέρει μόνιμα τις συγχορδίες του τραγουδιού (και το «πρωτότυπο», για να μη φαίνονται όλες ως διορθώσεις). */
+function moveSongKey(song, steps, toKey) {
+  const flat = C.prefersFlat(toKey, 0, S.accidentals, P.collectChords(song.body));
+  song.body = P.transposeBody(song.body, steps, flat);
+  if (song.original != null) song.original = P.transposeBody(song.original, steps, flat);
+  song.transpose = 0;
+}
+
 // ---------------- Router ----------------
 let teardown = [];
 function cleanupPage() {
@@ -386,7 +436,7 @@ function renderImport() {
         <label>Τίτλος<input id="title" autocomplete="off"></label>
         <label>Καλλιτέχνης<input id="artist" autocomplete="off"></label>
         <div class="row2">
-          <label>Τονικότητα<input id="key" autocomplete="off"></label>
+          <label>Τονικότητα<input id="key" autocomplete="off" title="Γράψε τη σωστή τονικότητα· αν διαφέρει από τις συγχορδίες, θα σε ρωτήσω αν θα μεταφερθούν"></label>
           <label>Πηγή (link)<input id="source" type="url" autocomplete="off" placeholder="https://…"></label>
         </div>
         <label>Κείμενο<textarea id="src" rows="16" spellcheck="false" placeholder="Am             Dm\nΣτίχος πρώτος του τραγουδιού\n        E7          Am\nσυνέχεια εδώ"></textarea></label>
@@ -476,6 +526,15 @@ function renderImport() {
       source: $('#source').value.trim(),
     });
     if (!song.body.trim()) song.original = null;
+    // Τονικότητα που έγραψε ο χρήστης, διαφορετική από αυτή των συγχορδιών: ρωτάμε αν θα μεταφερθούν.
+    const typedKey = C.normalizeChordInput($('#key').value);
+    const chordKey = C.guessKey(P.collectChords(song.body));
+    if (typedKey && chordKey && C.parseKey(typedKey) && C.keySteps(chordKey, typedKey)) {
+      const r = await askKeyChange(chordKey, typedKey);
+      if (r.action === 'cancel') return;
+      if (r.action === 'move' && r.steps) moveSongKey(song, r.steps, typedKey);
+      song.key = typedKey;
+    }
     await db.put(song);
     toast('Αποθηκεύτηκε');
     location.hash = '#/song/' + song.id;
@@ -905,6 +964,25 @@ async function renderSong(id) {
           song.artist = f.get('artist').trim();
           song.composer = f.get('composer').trim();
           song.lyricist = f.get('lyricist').trim();
+          const newKey = C.normalizeChordInput(f.get('key'));
+          if (newKey && C.parseKey(newKey) && !C.sameKey(newKey, song.key)) {
+            // Η τονικότητα όπως τη βλέπει τώρα ο χρήστης (με το transpose του τραγουδιού).
+            const written = C.guessKey(P.collectChords(song.body)) || song.key;
+            const tr = song.transpose || 0;
+            const shown = tr ? C.transposeKey(written, tr, C.prefersFlat(written, tr, S.accidentals, [])) : written;
+            const steps = C.keySteps(shown, newKey);
+            if (steps) {
+              const r = await askKeyChange(shown, newKey);
+              const total = (((r.steps + tr) % 12) + 12) % 12;
+              if (r.action === 'move' && total) {
+                moveSongKey(song, total > 6 ? total - 12 : total, newKey);
+                toast(`Οι συγχορδίες μεταφέρθηκαν σε ${C.displayChord(newKey, S.notation)}`);
+              } else if (r.action === 'cancel') {
+                toast('Η τονικότητα δεν άλλαξε');
+                f.set('key', song.key || '');
+              }
+            }
+          }
           song.key = C.normalizeChordInput(f.get('key'));
           song.capo = Math.max(0, Math.min(12, parseInt(f.get('capo'), 10) || 0));
           song.tempo = f.get('tempo').trim();
@@ -1981,7 +2059,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.2</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.3</p>
   </main>`;
 
   app.onchange = async (e) => {
