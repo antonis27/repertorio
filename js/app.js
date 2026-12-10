@@ -671,7 +671,7 @@ async function renderSong(id) {
       ${ui.original ? `<div class="banner">Βλέπεις το <b>πρωτότυπο της πηγής</b>, πριν από τις διορθώσεις σου.
           <button class="btn sm" data-act="revert">Επαναφορά στο πρωτότυπο</button></div>` : ''}
       ${ui.text ? textEditorHtml() : `
-        ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία. Για να διορθώσεις ή να σβήσεις στίχους, πάτα στη γραμμή → «✂ Γραμμή».</p>' : ''}
+        ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία. Για σβήσιμο: πάτα το <b>✕</b> δεξιά σε όσες γραμμές θες και μετά «Σβήσε».</p>' : ''}
         <div id="sheet" class="sheet ${ui.edit && !ui.original ? 'editing' : ''}" style="font-size:${S.viewFontSize}px">
           ${mode === 'full'
             ? renderSheet(body, { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation, corrections })
@@ -679,6 +679,17 @@ async function renderSong(id) {
         </div>`}
     </main>`;
     window.scrollTo(0, y);
+    if (!ui.sel || !ui.edit || ui.text || ui.original) ui.sel = new Set();
+    if (ui.edit && !ui.text && !ui.original) {
+      // ✕ δεξιά σε κάθε γραμμή: μαρκάρει τη γραμμή για σβήσιμο (πολλές μαζί)
+      app.querySelectorAll('#sheet [data-li]').forEach((el) => {
+        if (!el.matches('.line, .cue-line')) return;
+        el.classList.add('has-x');
+        el.insertAdjacentHTML('beforeend', `<button type="button" class="line-x" data-delline="${el.dataset.li}" title="Επιλογή για σβήσιμο" aria-label="Επιλογή για σβήσιμο">✕</button>`);
+      });
+      app.insertAdjacentHTML('beforeend', '<div id="selBar" class="sel-bar" hidden></div>');
+      drawSel();
+    }
     if (ui.text) {
       const ta = app.querySelector('#cp');
       const check = () => {
@@ -690,6 +701,22 @@ async function renderSong(id) {
       ta.oninput = check;
       check();
     }
+  }
+
+  /** Οι μαρκαρισμένες γραμμές και η μπάρα «Σβήσε N γραμμές». */
+  function drawSel() {
+    app.querySelectorAll('#sheet .has-x').forEach((el) => el.classList.toggle('sel', ui.sel.has(+el.dataset.li)));
+    const bar = app.querySelector('#selBar');
+    if (!bar) return;
+    const n = ui.sel.size;
+    bar.hidden = !n;
+    if (!n) return;
+    const list = [...ui.sel].sort((a, b) => a - b);
+    const gaps = list[list.length - 1] - list[0] + 1 > n;
+    bar.innerHTML = `
+      <button class="btn danger" data-sel="del">🗑 Σβήσε ${n === 1 ? '1 γραμμή' : `${n} γραμμές`}</button>
+      ${gaps ? '<button class="btn" data-sel="fill">Επίλεξε και τις ενδιάμεσες</button>' : ''}
+      <button class="btn" data-sel="none">Άκυρο</button>`;
   }
 
   function textEditorHtml() {
@@ -821,7 +848,7 @@ async function renderSong(id) {
         <button class="tab on" data-tab="chord">Συγχορδία</button>
         <button class="tab" data-tab="cue">Οδηγία εδώ</button>
         <button class="tab" data-tab="line">Οδηγία γραμμής</button>
-        <button class="tab" data-tab="text">✂ Γραμμή</button>
+        <button class="tab" data-tab="text">Κείμενο</button>
       </div>
       <div id="tabBody">${chordFormHtml('')}</div>
       <div class="pop-actions"><span class="spacer"></span>
@@ -849,30 +876,11 @@ async function renderSong(id) {
         closePopover();
         await commit(P.serializeBody(lines));
       };
-      /** Σβήνει γραμμές (μία, από την αρχή ως εδώ, ή από εδώ ως το τέλος). Αναιρείται με ↶. */
-      const deleteLines = async (which) => {
-        const lines = P.parseBody(song.body);
-        const [from, to] = which === 'above' ? [0, li] : which === 'below' ? [li, lines.length - 1] : [li, li];
-        const n = to - from + 1;
-        if (n > 1 && !confirm(`Να σβηστούν ${n} γραμμές; (αναιρείται με ↶)`)) return;
-        lines.splice(from, n);
-        closePopover();
-        await commit(P.serializeBody(lines));
-        toast(n === 1 ? 'Η γραμμή σβήστηκε · ↶ για αναίρεση' : `Σβήστηκαν ${n} γραμμές · ↶ για αναίρεση`, 4000);
-      };
       const bindTab = () => {
         const body = pop.querySelector('#tabBody');
         if (mode === 'text') {
           const cur = P.parseBody(song.body)[li];
-          const total = P.parseBody(song.body).length;
-          body.innerHTML = `
-            <label>Κείμενο γραμμής<input id="lt" value="${esc(cur ? cur.text || '' : '')}" autocomplete="off" spellcheck="false"></label>
-            <div class="line-del">
-              <button class="btn sm danger" data-ld="one">🗑 Σβήσε αυτή τη γραμμή</button>
-              ${li > 0 ? `<button class="btn sm danger" data-ld="above">⤒ Σβήσε από την αρχή ως εδώ (${li + 1} γραμμές)</button>` : ''}
-              ${li < total - 1 ? `<button class="btn sm danger" data-ld="below">⤓ Σβήσε από εδώ ως το τέλος (${total - li} γραμμές)</button>` : ''}
-            </div>`;
-          body.querySelectorAll('[data-ld]').forEach((b) => (b.onclick = () => deleteLines(b.dataset.ld)));
+          body.innerHTML = `<label>Διόρθωση στίχου<input id="lt" value="${esc(cur ? cur.text || '' : '')}" autocomplete="off" spellcheck="false"></label>`;
           body.querySelector('#lt').onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), doSave());
           pop.querySelector('[data-p=ok]').textContent = 'Αποθήκευση';
         } else {
@@ -1160,6 +1168,32 @@ async function renderSong(id) {
     const nordCue = e.target.closest('[data-nord]');
     if (nordCue && !ui.edit) return sendNord(nordCue.dataset.nord, nordCue);
     if (!ui.edit || ui.text || ui.original) return;
+    const lx = e.target.closest('.line-x');
+    if (lx) {
+      const li = +lx.dataset.delline;
+      if (ui.sel.has(li)) ui.sel.delete(li);
+      else ui.sel.add(li);
+      return drawSel();
+    }
+    const sb = e.target.closest('[data-sel]');
+    if (sb) {
+      const list = [...ui.sel].sort((a, b) => a - b);
+      if (sb.dataset.sel === 'none') ui.sel.clear();
+      else if (sb.dataset.sel === 'fill') {
+        app.querySelectorAll('#sheet .has-x').forEach((el) => {
+          const li = +el.dataset.li;
+          if (li >= list[0] && li <= list[list.length - 1]) ui.sel.add(li);
+        });
+      } else {
+        const n = list.length;
+        const lines = P.parseBody(song.body).filter((_, i) => !ui.sel.has(i));
+        ui.sel = new Set();
+        await commit(P.serializeBody(lines));
+        toast(`${n === 1 ? 'Σβήστηκε 1 γραμμή' : `Σβήστηκαν ${n} γραμμές`} · ↶ για αναίρεση`, 4000);
+        return;
+      }
+      return drawSel();
+    }
     const mk = e.target.closest('.mk');
     if (mk) return editMark(+mk.dataset.li, +mk.dataset.mi);
     const cl = e.target.closest('.cue-line');
@@ -2104,7 +2138,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.4</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.5</p>
   </main>`;
 
   app.onchange = async (e) => {
