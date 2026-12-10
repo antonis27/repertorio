@@ -547,3 +547,19 @@ body.stage .live-note { background: rgba(255, 177, 46, 0.12); color: #ffd28a; }
   background: var(--panel, #1c1f26); box-shadow: 0 8px 30px rgba(0,0,0,.45); max-width: calc(100vw - 24px); }
 .sel-bar[hidden] { display: none; }
 @media (pointer: coarse), (max-width: 900px) { .sel-bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+
+/* Δομή τραγουδιού */
+.form-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; margin: 4px 0 14px; cursor: default; }
+.form-strip[data-act] { cursor: pointer; }
+.fs-part { --c: #8a93a6; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-weight: 600;
+  font-size: 14px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.fs-n { font-weight: 800; }
+.fs-arrow { color: var(--muted, #888); font-size: 13px; }
+.fs-verse { --c: #5b9dff; } .fs-chorus { --c: #ff9f2e; } .fs-bridge { --c: #b67bff; }
+.fs-intro, .fs-outro { --c: #3fc0a6; } .fs-solo { --c: #ff6b8b; }
+.form-add { margin: 0 0 12px; opacity: .75; }
+.form-preview { min-height: 34px; }
+.form-preview .form-strip { margin: 2px 0 6px; }
+.play-sheet .form-strip { margin-bottom: 18px; gap: 8px 6px; }
+.play-sheet .fs-part { font-size: 19px; padding: 6px 14px; }
+.play-sheet .fs-arrow { font-size: 17px; }

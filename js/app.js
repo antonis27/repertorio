@@ -1,6 +1,7 @@
 import { db, lists } from './db.js';
 import { createSync } from './sync.js';
 import { SUPABASE } from './config.js';
+import { parseForm, formatForm, suggestForm, formStripHtml } from './form.js';
 import { getToken, driveApi, forgetToken, KEEP as DRIVE_KEEP } from './gdrive.js';
 import { createMidi, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
 import * as C from './chords.js';
@@ -121,6 +122,7 @@ function newSong(fields) {
     status: 'unchecked',
     favorite: false,
     notes: '',
+    form: '',
     body: '',
     original: null,
     transpose: 0,
@@ -667,6 +669,7 @@ async function renderSong(id) {
       ${(song.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
     </div>
     <main class="container">
+      ${song.form ? formStripHtml(song.form, 'data-act="form" title="Πάτα για αλλαγή"') : `<button class="btn sm form-add" data-act="form">＋ Δομή (π.χ. Κουπλέ → Ρεφρέν ×2)</button>`}
       ${song.notes ? `<details class="notes" open><summary>Σημειώσεις</summary><div class="notes-body">${esc(song.notes)}</div></details>` : ''}
       ${ui.original ? `<div class="banner">Βλέπεις το <b>πρωτότυπο της πηγής</b>, πριν από τις διορθώσεις σου.
           <button class="btn sm" data-act="revert">Επαναφορά στο πρωτότυπο</button></div>` : ''}
@@ -952,6 +955,40 @@ async function renderSong(id) {
     return Math.min(end, start + off);
   }
 
+  /** Η δομή του τραγουδιού: γράφεται ελεύθερα, με πρόταση από τα μέρη του. */
+  function editForm() {
+    const sugg = suggestForm(song.body);
+    openModal(
+      `<form method="dialog" class="meta-form form-form">
+        <h2>Δομή τραγουδιού</h2>
+        <p class="small muted">Γράψε τη σειρά με βελάκια ή κόμματα. Συντομογραφίες: <b>Κ</b>/C κουπλέ, <b>Ρ</b>/R ρεφρέν,
+          <b>Γ</b>/B γέφυρα, <b>Ε</b>/I εισαγωγή, <b>Σ</b> σόλο. Επανάληψη: <b>x2</b>.</p>
+        <label>Δομή<input name="form" value="${esc(song.form || '')}" placeholder="Εισαγωγή -> Κ -> Ρ x2 -> Κ -> Γ -> Ρ" autocomplete="off" spellcheck="false"></label>
+        <div id="formPreview" class="form-preview"></div>
+        ${sugg ? `<p class="small">Από τα μέρη του τραγουδιού: <button type="button" class="btn sm" data-sugg>${esc(sugg)}</button></p>` : ''}
+        <div class="row-actions">
+          <button class="btn primary" value="ok">Αποθήκευση</button>
+          <button class="btn" value="cancel" formnovalidate>Άκυρο</button>
+        </div>
+      </form>`,
+      (dlg) => {
+        const inp = dlg.querySelector('[name=form]');
+        const prev = () => (dlg.querySelector('#formPreview').innerHTML = formStripHtml(inp.value));
+        inp.oninput = prev;
+        prev();
+        const sb = dlg.querySelector('[data-sugg]');
+        if (sb) sb.onclick = () => ((inp.value = sugg), prev());
+        dlg.onclose = async () => {
+          if (dlg.returnValue !== 'ok') return;
+          const parts = parseForm(inp.value);
+          song.form = parts.length ? formatForm(parts) : '';
+          await save();
+          draw();
+        };
+      },
+    );
+  }
+
   function editMeta() {
     const tagList = (song.tags || []).join(', ');
     openModal(
@@ -1118,6 +1155,8 @@ async function renderSong(id) {
           return;
         case 'meta':
           return editMeta();
+        case 'form':
+          return editForm();
         case 'vm-full':
         case 'vm-guide':
         case 'vm-lyrics':
@@ -1309,6 +1348,7 @@ async function renderPlay(id, live = null) {
     </div>
     ${live ? liveFabHtml() : ''}
     <main class="play-sheet ${st.cols ? 'cols' : ''}" style="font-size:${S.playFontSize}px">
+      ${song.form ? formStripHtml(song.form) : ''}
       ${liveNote ? `<div class="play-notes live-note">🎤 ${esc(liveNote)}</div>` : ''}
       ${song.notes ? `<div class="play-notes">${esc(song.notes)}</div>` : ''}
       <div class="sheet">${sheetHtml(song.body, S.viewMode, { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation })}</div>
@@ -2138,7 +2178,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.5</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.6</p>
   </main>`;
 
   app.onchange = async (e) => {
