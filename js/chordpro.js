@@ -89,6 +89,54 @@ export function retextLine(line, text) {
   return { ...line, text, marks };
 }
 
+/**
+ * Ορίζει τι μέρος είναι το κομμάτι (Κουπλέ, Ρεφρέν…). target: { start, head?, inline? } σε αριθμούς γραμμών.
+ * Κενό name = αφαιρεί τον τίτλο. kind: 'chorus' | 'verse' | 'bridge' | άλλο.
+ */
+export function setPart(body, target, name, kind = '') {
+  const lines = parseBody(body);
+  const title = String(name || '').replace(/[{}\n]/g, '').trim();
+  const { start, head = null, inline = null } = target;
+  const note = () => parseLine(`{c: ${title}}`);
+  // Πριν από τον τίτλο μπαίνει κενή γραμμή, ώστε και ένα δικό σου όνομα να ξεχωρίζει το κομμάτι.
+  const gapBefore = (i) => {
+    const prev = lines[i - 1];
+    if (prev && !(prev.type === 'lyric' && !prev.text.trim() && !prev.marks.length)) lines.splice(i, 0, parseLine(''));
+  };
+  if (inline) {
+    const [li, mi] = inline.split(':').map(Number);
+    if (lines[li] && lines[li].marks && mi >= 0) lines[li].marks.splice(mi, 1);
+  }
+  const at = head != null ? lines[head] : null;
+  if (at && at.type === 'directive' && /^start_of_/.test(at.name)) {
+    const old = at.name.slice('start_of_'.length);
+    const type = ['chorus', 'verse', 'bridge'].includes(kind) ? kind : old;
+    let end = -1;
+    for (let i = head + 1; i < lines.length; i++) {
+      if (lines[i].type === 'directive' && lines[i].name === `end_of_${old}`) {
+        end = i;
+        break;
+      }
+    }
+    if (title) {
+      lines[head] = parseLine(`{start_of_${type}: ${title}}`);
+      if (end >= 0) lines[end] = parseLine(`{end_of_${type}}`);
+    } else {
+      if (end >= 0) lines.splice(end, 1);
+      lines.splice(head, 1);
+    }
+  } else if (at && at.type === 'directive') {
+    if (title) {
+      lines[head] = note();
+      gapBefore(head);
+    } else lines.splice(head, 1);
+  } else if (title) {
+    lines.splice(start, 0, note());
+    gapBefore(start);
+  }
+  return serializeBody(lines);
+}
+
 /** Μεταφέρει μόνιμα όλες τις συγχορδίες του κειμένου κατά `steps` ημιτόνια (οι οδηγίες [*…] μένουν ίδιες). */
 export function transposeBody(body, steps, preferFlat) {
   if (!steps || body == null) return body;

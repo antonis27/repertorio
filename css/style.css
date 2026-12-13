@@ -567,3 +567,13 @@ body.stage .live-note { background: rgba(255, 177, 46, 0.12); color: #ffd28a; }
 .paste-form textarea { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .paste-preview { max-height: 30vh; overflow: auto; font-size: 14px; }
 .paste-preview:empty { display: none; }
+
+/* Μέρη στον Οδηγό */
+#sheet .guide .g-block[data-start] { cursor: pointer; }
+.g-block.g-k-verse, .g-block.g-k-chorus, .g-block.g-k-bridge, .g-block.g-k-intro, .g-block.g-k-solo, .g-block.g-k-outro { border-left: 4px solid var(--pc); padding-left: 0.6em; }
+.g-block[class*="g-k-"] .g-title { color: var(--pc); }
+.g-k-verse, .part-verse { --pc: #5b9dff; } .g-k-chorus, .part-chorus { --pc: #ff9f2e; } .g-k-bridge, .part-bridge { --pc: #b67bff; }
+.g-k-intro, .g-k-outro, .part-intro, .part-outro { --pc: #3fc0a6; } .g-k-solo, .part-solo { --pc: #ff6b8b; }
+.part-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 8px; }
+.part-grid .btn { color: var(--pc); border-color: color-mix(in srgb, var(--pc) 55%, transparent); font-weight: 600; justify-content: center; }
+.guide-tip { margin: 0 0 8px; }

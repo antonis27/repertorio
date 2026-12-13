@@ -5,6 +5,21 @@ import { transposeChord, displayChord, isChord } from './chords.js';
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** Τι είδος μέρος είναι (για το χρώμα), από όνομα ή συντομογραφία. */
+export function partKind(name) {
+  const n = name.trim().toLowerCase().replace(/[.:]+$/, '');
+  if (/^(r|ρ|ref|ρεφ|chorus|refrain|ρεφραιν|ρεφρέν|ρεφρεν)/.test(n)) return 'chorus';
+  if (/^(c|v|κ|couple|couplet|verse|κουπλ|στροφ)/.test(n)) return 'verse';
+  if (/^(b|γ|br|bridge|γεφυρ|γέφυρ)/.test(n)) return 'bridge';
+  if (/^(i|ε|εισ|intro|εισαγ)/.test(n)) return 'intro';
+  if (/^(s|σ|solo|σολο|σόλο|instr|οργαν)/.test(n)) return 'solo';
+  if (/^(o|outro|τελ|φιναλ|φινάλ|end)/.test(n)) return 'outro';
+  return 'other';
+}
+
+/** Λέξεις που δηλώνουν μέρος του τραγουδιού. */
+export const SECTION_WORDS = /^(κουπλ|στροφ|ρεφρ|γέφυρ|γεφυρ|εισαγ|σόλο|σολο|φινάλ|φιναλ|τέλος|τελος|intro|verse|chorus|refrain|bridge|solo|outro|instrumental|οργανικ|pre[- ]?chorus|interlude)/i;
+
 export const CUE_TYPES = [
   { id: 'sound', label: 'Ήχος', icon: '🎹' },
   { id: 'dyn', label: 'Δυναμική', icon: '📢' },
@@ -145,19 +160,25 @@ export function renderGuide(body, opts = {}) {
   const blocks = [];
   let cur = null;
   let inSection = false;
-  const newBlock = (title, kind = '') => {
-    cur = { title, kind, rows: [] };
+  let groupStart = null; // πρώτη γραμμή της τρέχουσας ομάδας (μετά από κενή)
+  let li = -1;
+  const newBlock = (title, kind = '', head = null) => {
+    cur = { title, kind, rows: [], start: head ?? groupStart ?? li, head };
     blocks.push(cur);
     return cur;
   };
 
   for (const l of parseBody(body)) {
+    li++;
     if (l.type === 'hash') continue;
+    if (l.type === 'directive') groupStart = null;
+    else if (!l.text.trim() && !l.marks.length) groupStart = null;
+    else if (groupStart === null) groupStart = li;
     if (l.type === 'directive') {
       const n = l.name;
       let m;
       if ((m = /^start_of_(\w+)$/.exec(n))) {
-        newBlock(l.value || SECTION_LABELS[m[1]] || m[1], m[1]);
+        newBlock(l.value || SECTION_LABELS[m[1]] || m[1], m[1], li);
         inSection = true;
       } else if (/^end_of_/.test(n)) {
         cur = null;
@@ -165,9 +186,12 @@ export function renderGuide(body, opts = {}) {
       } else if (/^(comment|comment_italic|comment_box|highlight)$/.test(n)) {
         const c = parseCue(l.value);
         // απλό σχόλιο στην αρχή μιας ομάδας = τίτλος ενότητας (π.χ. «Ρεφρέν» από εισαγωγή κειμένου)
-        if (c.type === 'note' && !inSection && (!cur || (!cur.rows.length && !cur.title))) {
-          if (cur) cur.title = c.display;
-          else newBlock(c.display, 'label');
+        const header = c.type === 'note' && !inSection;
+        // «Ρεφρέν», «Κουπλέ»… ξεκινά νέο κομμάτι, ακόμα και χωρίς κενή γραμμή από πάνω
+        if (header && cur && cur.rows.length && SECTION_WORDS.test(c.display.trim())) newBlock(c.display, 'label', li);
+        else if (header && (!cur || (!cur.rows.length && !cur.title))) {
+          if (cur) Object.assign(cur, { title: c.display, head: li, start: li });
+          else newBlock(c.display, 'label', li);
         } else {
           (cur || newBlock('')).rows.push([{ cue: c }]);
         }
@@ -188,6 +212,7 @@ export function renderGuide(body, opts = {}) {
     // «Intro:» μπροστά στις συγχορδίες της πρώτης γραμμής γίνεται τίτλος
     if (!cur.title && !cur.rows.length && items[0].cue && items[0].cue.type === 'note' && items.length > 1) {
       cur.title = items.shift().cue.display;
+      cur.inline = `${li}:${l.marks.findIndex((mk) => mk.kind === 'cue')}`;
     }
     cur.rows.push(items);
   }
@@ -196,8 +221,11 @@ export function renderGuide(body, opts = {}) {
   const seen = [];
   let html = '';
   for (const b of blocks) {
+    const kind = b.title && b.kind !== 'ref' ? partKind(b.title) : 'other';
+    const colorCls = kind !== 'other' ? ` g-k-${kind}` : '';
+    const where = `data-start="${b.start}"${b.head != null ? ` data-head="${b.head}"` : ''}${b.inline ? ` data-inline="${b.inline}"` : ''}`;
     if (!b.rows.length) {
-      if (b.kind === 'ref') html += `<div class="g-block g-ref"><div class="g-title">${esc(b.title)}</div></div>`;
+      if (b.kind === 'ref' || b.kind === 'label') html += `<div class="g-block g-ref${colorCls}"${b.kind === 'ref' ? '' : ` ${where}`}><div class="g-title">${esc(b.title)}</div></div>`;
       continue;
     }
     const s = sig(b.rows);
@@ -205,7 +233,7 @@ export function renderGuide(body, opts = {}) {
     const twin = chordCount >= 2 ? seen.find((x) => x.sig === s && x.title) : null;
     const kindCls = b.kind && b.kind !== 'label' ? ` sec-${esc(b.kind)}` : '';
     if (twin && b.title) {
-      html += `<div class="g-block g-same${kindCls}"><span class="g-title">${esc(b.title)}</span> <span class="muted">= ${esc(twin.title)}</span></div>`;
+      html += `<div class="g-block g-same${kindCls}${colorCls}" ${where}><span class="g-title">${esc(b.title)}</span> <span class="muted">= ${esc(twin.title)}</span></div>`;
       continue;
     }
     seen.push({ sig: s, title: b.title });
@@ -217,7 +245,7 @@ export function renderGuide(body, opts = {}) {
         return `<span class="g-grp"><span class="g-bar">‖:</span>${inner}<span class="g-bar">:‖</span> <span class="g-rep">×${n}</span></span>`;
       })
       .join('');
-    html += `<div class="g-block${kindCls}">${b.title ? `<div class="g-title">${esc(b.title)}</div>` : ''}<div class="g-rows">${rowHtml}</div></div>`;
+    html += `<div class="g-block${kindCls}${colorCls}" ${where}>${b.title ? `<div class="g-title">${esc(b.title)}</div>` : ''}<div class="g-rows">${rowHtml}</div></div>`;
   }
   return html || '<p class="muted">Δεν υπάρχουν συγχορδίες σε αυτό το τραγούδι.</p>';
 }

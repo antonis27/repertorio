@@ -1,19 +1,8 @@
 // Η «δομή» ενός τραγουδιού: ένας χάρτης σαν «Κουπλέ → Ρεφρέν ×2 → Κουπλέ → Γέφυρα».
 // Ο χρήστης τη γράφει ελεύθερα (π.χ. «C -> R x2 -> C -> B» ή «Κ Ρ×2 Κ Γ»), ή την προτείνει η εφαρμογή από τα μέρη του τραγουδιού.
 import { parseBody } from './chordpro.js';
-import { parseCue, esc } from './render.js';
-
-/** Τι είδος μέρος είναι (για το χρώμα), από όνομα ή συντομογραφία. */
-export function partKind(name) {
-  const n = name.trim().toLowerCase().replace(/[.:]+$/, '');
-  if (/^(r|ρ|ref|ρεφ|chorus|refrain|ρεφραιν|ρεφρέν|ρεφρεν)/.test(n)) return 'chorus';
-  if (/^(c|v|κ|couple|couplet|verse|κουπλ|στροφ)/.test(n)) return 'verse';
-  if (/^(b|γ|br|bridge|γεφυρ|γέφυρ)/.test(n)) return 'bridge';
-  if (/^(i|ε|εισ|intro|εισαγ)/.test(n)) return 'intro';
-  if (/^(s|σ|solo|σολο|σόλο|instr|οργαν)/.test(n)) return 'solo';
-  if (/^(o|outro|τελ|φιναλ|φινάλ|end)/.test(n)) return 'outro';
-  return 'other';
-}
+import { parseCue, esc, partKind, SECTION_WORDS } from './render.js';
+export { partKind };
 
 /** «C -> R x2 -> C ->B» → [{name:'C',n:1},{name:'R',n:2},{name:'C',n:1},{name:'B',n:1}] */
 export function parseForm(text) {
@@ -44,7 +33,6 @@ export function formatForm(parts) {
   return parts.map((p) => (p.n > 1 ? `${p.name} ×${p.n}` : p.name)).join(' → ');
 }
 
-const SECTION_WORDS = /^(κουπλ|στροφ|ρεφρ|γέφυρ|γεφυρ|εισαγ|σόλο|σολο|φινάλ|φιναλ|τέλος|τελος|intro|verse|chorus|refrain|bridge|solo|outro|instrumental|οργανικ|pre[- ]?chorus|interlude)/i;
 const SECTION_LABELS = { chorus: 'Ρεφρέν', verse: 'Κουπλέ', bridge: 'Γέφυρα', intro: 'Εισαγωγή', solo: 'Σόλο', tab: 'Ταμπλατούρα' };
 
 /** Πρόταση δομής από τα μέρη του τραγουδιού ({soc}, {c: Ρεφρέν}, «Κουπλέ:» κλπ.). Κενό αν δεν βρεθούν. */

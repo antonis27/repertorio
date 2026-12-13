@@ -7,7 +7,8 @@ import { createMidi, parseProgram, programLabel, programBytes, describe as descr
 import * as C from './chords.js';
 import * as P from './chordpro.js';
 import { readShared } from './share.js';
-import { renderSheet, renderGuide, esc, CUE_TYPES, parseCue, formatCue } from './render.js';
+import { renderSheet, renderGuide, esc, CUE_TYPES, parseCue, formatCue, partKind, SECTION_WORDS } from './render.js';
+const PARTS = ['Εισαγωγή', 'Κουπλέ', 'Ρεφρέν', 'Γέφυρα', 'Σόλο', 'Τέλος'];
 
 const app = document.getElementById('app');
 
@@ -690,6 +691,7 @@ async function renderSong(id) {
           <button class="btn sm" data-act="revert">Επαναφορά στο πρωτότυπο</button></div>` : ''}
       ${ui.text ? textEditorHtml() : `
         ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία. Για σβήσιμο: πάτα το <b>✕</b> δεξιά σε όσες γραμμές θες και μετά «Σβήσε». Για νέο κείμενο: <b>📋 Επικόλληση κειμένου</b>.</p>' : ''}
+        ${mode === 'guide' ? '<p class="small muted guide-tip">Πάτα ένα κομμάτι για να ορίσεις τι είναι: Κουπλέ, Ρεφρέν, Γέφυρα, Σόλο…</p>' : ''}
         <div id="sheet" class="sheet ${ui.edit && !ui.original ? 'editing' : ''}" style="font-size:${S.viewFontSize}px">
           ${mode === 'full'
             ? renderSheet(body, { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation, corrections })
@@ -719,6 +721,39 @@ async function renderSong(id) {
       ta.oninput = check;
       check();
     }
+  }
+
+  const partButtons = () => `<div class="part-grid">${PARTS.map((p) => `<button type="button" class="btn sm part-${partKind(p)}" data-part="${p}">${p}</button>`).join('')}</div>`;
+
+  /** Οδηγός: πάτημα σε κομμάτι → τι μέρος είναι. */
+  function guidePart(el) {
+    const num = (v) => (v === undefined ? null : +v);
+    const target = { start: num(el.dataset.start), head: num(el.dataset.head), inline: el.dataset.inline || null };
+    const current = el.querySelector('.g-title')?.textContent || '';
+    openPopover(
+      el,
+      `<div class="pop-title">Τι μέρος είναι;</div>
+      ${partButtons()}
+      <label>Άλλο όνομα<input id="partName" value="${esc(current)}" autocomplete="off"></label>
+      <div class="pop-actions">
+        ${current ? '<button class="btn sm danger" data-p="none">Χωρίς όνομα</button>' : ''}<span class="spacer"></span>
+        <button class="btn sm" data-p="cancel">Άκυρο</button>
+        <button class="btn sm primary" data-p="ok">OK</button>
+      </div>`,
+      (pop) => {
+        const apply = async (name) => {
+          closePopover();
+          await commit(P.setPart(song.body, target, name, partKind(name)));
+        };
+        const inp = pop.querySelector('#partName');
+        pop.querySelectorAll('[data-part]').forEach((b) => (b.onclick = () => apply(b.dataset.part)));
+        inp.onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), inp.value.trim() && apply(inp.value));
+        pop.querySelector('[data-p=ok]').onclick = () => (inp.value.trim() && inp.value !== current ? apply(inp.value) : closePopover());
+        pop.querySelector('[data-p=cancel]').onclick = closePopover;
+        const none = pop.querySelector('[data-p=none]');
+        if (none) none.onclick = () => apply('');
+      },
+    );
   }
 
   /** Οι μαρκαρισμένες γραμμές και η μπάρα «Σβήσε N γραμμές». */
@@ -866,6 +901,7 @@ async function renderSong(id) {
         <button class="tab on" data-tab="chord">Συγχορδία</button>
         <button class="tab" data-tab="cue">Οδηγία εδώ</button>
         <button class="tab" data-tab="line">Οδηγία γραμμής</button>
+        <button class="tab" data-tab="part">Μέρος</button>
         <button class="tab" data-tab="text">Κείμενο</button>
       </div>
       <div id="tabBody">${chordFormHtml('')}</div>
@@ -896,6 +932,20 @@ async function renderSong(id) {
       };
       const bindTab = () => {
         const body = pop.querySelector('#tabBody');
+        pop.querySelector('[data-p=ok]').hidden = mode === 'part';
+        if (mode === 'part') {
+          body.innerHTML = `<p class="small muted">Από αυτή τη γραμμή αρχίζει:</p>${partButtons()}`;
+          body.querySelectorAll('[data-part]').forEach(
+            (b) =>
+              (b.onclick = async () => {
+                const prevLine = P.parseBody(song.body)[li - 1];
+                const head = prevLine && prevLine.type === 'directive' && /^(c|comment)$/i.test(prevLine.name) && SECTION_WORDS.test(prevLine.value.trim()) ? li - 1 : null;
+                closePopover();
+                await commit(P.setPart(song.body, { start: li, head }, b.dataset.part));
+              }),
+          );
+          return;
+        }
         if (mode === 'text') {
           const cur = P.parseBody(song.body)[li];
           body.innerHTML = `<label>Διόρθωση στίχου<input id="lt" value="${esc(cur ? cur.text || '' : '')}" autocomplete="off" spellcheck="false"></label>`;
@@ -1291,6 +1341,8 @@ async function renderSong(id) {
     }
     const nordCue = e.target.closest('[data-nord]');
     if (nordCue && !ui.edit) return sendNord(nordCue.dataset.nord, nordCue);
+    const gb = e.target.closest('.guide .g-block[data-start]');
+    if (gb && !ui.edit && !ui.text && !ui.original) return guidePart(gb);
     if (!ui.edit || ui.text || ui.original) return;
     const lx = e.target.closest('.line-x');
     if (lx) {
@@ -2265,7 +2317,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.8</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.9</p>
   </main>`;
 
   app.onchange = async (e) => {
