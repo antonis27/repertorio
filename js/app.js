@@ -675,6 +675,7 @@ async function renderSong(id) {
       ${ui.edit && !ui.text ? `<div class="group">
         <button class="btn sm" data-act="undo" ${ui.undo.length ? '' : 'disabled'} title="Αναίρεση (Ctrl+Z)">↶</button>
         <button class="btn sm" data-act="redo" ${ui.redo.length ? '' : 'disabled'} title="Επανάληψη (Ctrl+Y)">↷</button>
+        ${ui.original ? '' : '<button class="btn sm" data-act="paste">📋 Επικόλληση κειμένου</button>'}
       </div>` : ''}
     </div>
     <div class="infobar">
@@ -688,7 +689,7 @@ async function renderSong(id) {
       ${ui.original ? `<div class="banner">Βλέπεις το <b>πρωτότυπο της πηγής</b>, πριν από τις διορθώσεις σου.
           <button class="btn sm" data-act="revert">Επαναφορά στο πρωτότυπο</button></div>` : ''}
       ${ui.text ? textEditorHtml() : `
-        ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία. Για σβήσιμο: πάτα το <b>✕</b> δεξιά σε όσες γραμμές θες και μετά «Σβήσε».</p>' : ''}
+        ${ui.edit && !ui.original ? '<p class="hint">Πάτα σε συγχορδία ή οδηγία για να την αλλάξεις, ή σε σημείο του στίχου για να προσθέσεις συγχορδία ή οδηγία. Για σβήσιμο: πάτα το <b>✕</b> δεξιά σε όσες γραμμές θες και μετά «Σβήσε». Για νέο κείμενο: <b>📋 Επικόλληση κειμένου</b>.</p>' : ''}
         <div id="sheet" class="sheet ${ui.edit && !ui.original ? 'editing' : ''}" style="font-size:${S.viewFontSize}px">
           ${mode === 'full'
             ? renderSheet(body, { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation, corrections })
@@ -969,6 +970,63 @@ async function renderSong(id) {
     return Math.min(end, start + off);
   }
 
+  /**
+   * Επικόλληση νέου κειμένου μέσα στο τραγούδι. Οι συγχορδίες πάνω από τους στίχους (όπως στα sites)
+   * μετατρέπονται όπως στο «Νέο τραγούδι».
+   */
+  function pasteText(initial = '') {
+    const marked = [...ui.sel].sort((a, b) => a - b);
+    const empty = !song.body.trim();
+    openModal(
+      `<form method="dialog" class="meta-form paste-form">
+        <h2>Επικόλληση κειμένου</h2>
+        <label>Πάτα παρατεταμένα μέσα στο πλαίσιο → «Επικόλληση»<textarea name="txt" rows="8" spellcheck="false">${esc(initial)}</textarea></label>
+        <div id="pastePreview" class="sheet paste-preview"></div>
+        <div class="row-actions">
+          ${marked.length ? `<button class="btn primary" value="marked">Στη θέση των μαρκαρισμένων (${marked.length})</button>` : ''}
+          ${empty ? '<button class="btn primary" value="all">Προσθήκη</button>' : `
+            <button class="btn ${marked.length ? '' : 'primary'}" value="end">Στο τέλος</button>
+            <button class="btn" value="start">Στην αρχή</button>
+            <button class="btn danger" value="all">Αντικατάσταση όλων</button>`}
+          <button class="btn" value="cancel" formnovalidate>Άκυρο</button>
+        </div>
+      </form>`,
+      (dlg) => {
+        const ta = dlg.querySelector('[name=txt]');
+        const converted = () => {
+          const t = ta.value;
+          if (!t.trim()) return '';
+          // Μικρό κομμάτι ήδη σε [Am]…: μένει όπως είναι, ακόμα και με μία μόνο συγχορδία.
+          const inline = [...t.matchAll(/\[([^\]\n]{1,20})\]/g)];
+          const asIs = inline.length && inline.every((m) => m[1].startsWith('*') || C.isChord(m[1])) && !t.split('\n').some((l) => P.classifyChordLine(l));
+          return asIs ? P.parseSongText(t).body : P.importText(t).body;
+        };
+        const prev = () => (dlg.querySelector('#pastePreview').innerHTML = converted() ? renderSheet(converted(), { notation: S.notation }) : '');
+        ta.oninput = prev;
+        prev();
+        ta.focus();
+        dlg.onclose = async () => {
+          const where = dlg.returnValue;
+          const add = converted().replace(/^\n+|\n+$/g, '');
+          if (where === 'cancel' || !where || !add) return;
+          const old = song.body.replace(/^\n+|\n+$/g, '');
+          let body = add;
+          if (where === 'end' && old) body = `${old}\n\n${add}`;
+          else if (where === 'start' && old) body = `${add}\n\n${old}`;
+          else if (where === 'marked') {
+            const lines = P.parseBody(song.body).filter((_, i) => !ui.sel.has(i));
+            lines.splice(marked[0], 0, ...P.parseBody(add));
+            body = P.serializeBody(lines);
+          }
+          ui.sel = new Set();
+          if (!song.key) song.key = C.guessKey(P.collectChords(body)) || '';
+          await commit(body);
+          toast('✓ Το κείμενο μπήκε · ↶ για αναίρεση', 4000);
+        };
+      },
+    );
+  }
+
   /** Η δομή του τραγουδιού: γράφεται ελεύθερα, με πρόταση από τα μέρη του. */
   function editForm() {
     const sugg = suggestForm(song.body);
@@ -1129,6 +1187,15 @@ async function renderSong(id) {
   };
   document.addEventListener('keydown', onKey);
   teardown.push(() => document.removeEventListener('keydown', onKey));
+  const onPaste = (e) => {
+    if (!ui.edit || ui.text || ui.original || document.querySelector('.popover') || document.getElementById('modal').open) return;
+    const text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (!text || !text.trim()) return;
+    e.preventDefault();
+    pasteText(text);
+  };
+  document.addEventListener('paste', onPaste);
+  teardown.push(() => document.removeEventListener('paste', onPaste));
 
   app.onclick = async (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -1171,6 +1238,8 @@ async function renderSong(id) {
           return editMeta();
         case 'form':
           return editForm();
+        case 'paste':
+          return pasteText();
         case 'vm-full':
         case 'vm-guide':
         case 'vm-lyrics':
@@ -2196,7 +2265,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.7</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.8</p>
   </main>`;
 
   app.onchange = async (e) => {
