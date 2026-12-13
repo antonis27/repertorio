@@ -22,7 +22,6 @@ const DEFAULTS = {
   viewFontSize: 18,
   playFontSize: 24,
   scrollSpeed: 30,
-  viewMode: 'full', // 'full' | 'guide' | 'lyrics'
   stageTheme: true, // μαύρο «σκηνικό» θέμα στο παίξιμο και στο live
 };
 let S = { ...DEFAULTS };
@@ -65,6 +64,18 @@ const VIEW_MODES = [
   ['guide', 'Σύντομος οδηγός: μόνο συγχορδίες ανά ενότητα', 'Οδηγός'],
   ['lyrics', 'Μόνο στίχοι', 'Στίχοι'],
 ];
+/** Η προβολή με την οποία ανοίγει κάθε τραγούδι (ορίζεται με το «📌» δίπλα στους διακόπτες). */
+const songView = (song) => (VIEW_MODES.some(([id]) => id === song.view) ? song.view : 'full');
+/** Το κουμπί «κράτα αυτή την προβολή», μόνο όταν βλέπεις άλλη από αυτήν του τραγουδιού. */
+function pinViewButton(song, current) {
+  if (current === songView(song)) return '';
+  return `<button class="btn sm pin-view" data-act="pinView" title="Το τραγούδι να ανοίγει πάντα με αυτή την προβολή">📌<span class="hide-narrow"> Να ανοίγει έτσι</span></button>`;
+}
+async function pinView(song, mode) {
+  song.view = mode;
+  await db.put(song);
+  toast(`📌 Αυτό το τραγούδι θα ανοίγει σε «${VIEW_MODES.find(([id]) => id === mode)[2]}»`);
+}
 function viewModeSwitch(current) {
   return `<div class="seg-switch" role="group" aria-label="Εμφάνιση">${VIEW_MODES.map(
     ([id, title, label]) => `<button class="btn sm ${current === id ? 'on' : ''}" data-act="vm-${id}" title="${title}">${label}</button>`,
@@ -123,6 +134,7 @@ function newSong(fields) {
     favorite: false,
     notes: '',
     form: '',
+    view: '', // προεπιλεγμένη προβολή: '' (πλήρες) | 'full' | 'guide' | 'lyrics'
     body: '',
     original: null,
     transpose: 0,
@@ -619,7 +631,8 @@ async function renderSong(id) {
       ? new Set([...[...corrections.marks].map((k) => +k.split(':')[0]), ...corrections.changed, ...corrections.removed.keys()]).size
       : 0;
     const body = ui.original ? song.original : song.body;
-    const mode = ui.edit || ui.text || ui.original ? 'full' : S.viewMode;
+    const fixed = ui.edit || ui.text || ui.original;
+    const mode = fixed ? 'full' : ui.view || songView(song);
     const info = [
       keyInfo(),
       song.capo ? `Capo <b>${song.capo}</b>${S.capoShapes ? ' (σχήματα)' : ''}` : '',
@@ -644,6 +657,7 @@ async function renderSong(id) {
         ${song.transpose ? '<button class="btn sm" data-act="tr0" title="Επαναφορά">↺</button>' : ''}
       </div>
       ${viewModeSwitch(mode)}
+      ${fixed ? '' : pinViewButton(song, mode)}
       <div class="group">
         <button class="btn sm ${ui.edit ? 'on' : ''}" data-act="edit">✎ Επεξεργασία</button>
         <button class="btn sm ${ui.text ? 'on' : ''}" data-act="text">ChordPro</button>
@@ -1160,9 +1174,11 @@ async function renderSong(id) {
         case 'vm-full':
         case 'vm-guide':
         case 'vm-lyrics':
-          S.viewMode = act.slice(3);
-          saveSettings();
+          ui.view = act.slice(3); // προσωρινά· μόνιμα μόνο με το 📌
           ui.edit = ui.text = ui.original = false;
+          return draw();
+        case 'pinView':
+          await pinView(song, ui.view);
           return draw();
         case 'addToList':
           e.target.closest('details')?.removeAttribute('open');
@@ -1334,7 +1350,8 @@ async function renderPlay(id, live = null) {
         <span class="muted small">${esc([keyShown && 'Τον. ' + keyShown, song.capo ? 'Capo ' + song.capo : '', song.rhythm].filter(Boolean).join(' · '))}</span></div>
       <div class="pb-controls">
         ${song.nord ? `<button class="btn sm nord-btn" data-act="nord" title="Στείλε τον ήχο στο Nord">🎹 ${esc(programLabel(song.nord))}</button>` : ''}
-        ${viewModeSwitch(S.viewMode)}
+        ${viewModeSwitch(st.view || songView(song))}
+        ${pinViewButton(song, st.view || songView(song))}
         <button class="btn sm ${st.scrolling ? 'on' : ''}" data-act="scroll" title="Αυτόματη κύλιση (Space)">${st.scrolling ? '⏸' : '⏬'}<span class="hide-narrow"> Κύλιση</span></button>
         <button class="btn sm ${st.more ? 'on' : ''}" data-act="more" title="Περισσότερα" aria-expanded="${st.more}">⋯</button>
       </div>
@@ -1351,7 +1368,7 @@ async function renderPlay(id, live = null) {
       ${song.form ? formStripHtml(song.form) : ''}
       ${liveNote ? `<div class="play-notes live-note">🎤 ${esc(liveNote)}</div>` : ''}
       ${song.notes ? `<div class="play-notes">${esc(song.notes)}</div>` : ''}
-      <div class="sheet">${sheetHtml(song.body, S.viewMode, { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation })}</div>
+      <div class="sheet">${sheetHtml(song.body, st.view || songView(song), { offset: offset(), preferFlat: flatFor(offset()), notation: S.notation })}</div>
       ${live ? nextSongHtml() : ''}
     </main>`;
     window.scrollTo(0, y);
@@ -1386,8 +1403,9 @@ async function renderPlay(id, live = null) {
       song.transpose = (((song.transpose || 0) + (act === 'tr+1' ? 1 : -1) + 17) % 12) - 5;
       await db.put(song);
     } else if (act.startsWith('vm-')) {
-      S.viewMode = act.slice(3);
-      saveSettings();
+      st.view = act.slice(3); // προσωρινά· μόνιμα μόνο με το 📌
+    } else if (act === 'pinView') {
+      await pinView(song, st.view);
     } else if (act === 'cols') st.cols = !st.cols;
     else if (act === 'more') st.more = !st.more;
     else if (act === 'stage') {
@@ -2178,7 +2196,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.6</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.7</p>
   </main>`;
 
   app.onchange = async (e) => {

@@ -563,3 +563,4 @@ body.stage .live-note { background: rgba(255, 177, 46, 0.12); color: #ffd28a; }
 .play-sheet .form-strip { margin-bottom: 18px; gap: 8px 6px; }
 .play-sheet .fs-part { font-size: 19px; padding: 6px 14px; }
 .play-sheet .fs-arrow { font-size: 17px; }
+.pin-view { border-color: color-mix(in srgb, #ff9f2e 60%, transparent); color: #ff9f2e; }
