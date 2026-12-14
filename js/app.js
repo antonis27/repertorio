@@ -3,7 +3,7 @@ import { createSync } from './sync.js';
 import { SUPABASE } from './config.js';
 import { parseForm, formatForm, suggestForm, formStripHtml } from './form.js';
 import { getToken, driveApi, forgetToken, KEEP as DRIVE_KEEP } from './gdrive.js';
-import { createMidi, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
+import { createMidi, parseSongSlot, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
 import * as C from './chords.js';
 import * as P from './chordpro.js';
 import { readShared } from './share.js';
@@ -135,6 +135,7 @@ function newSong(fields) {
     favorite: false,
     notes: '',
     form: '',
+    nordSong: '', // θέση Song στο Nord, π.χ. «5:35»
     view: '', // προεπιλεγμένη προβολή: '' (πλήρες) | 'full' | 'guide' | 'lyrics'
     body: '',
     original: null,
@@ -404,6 +405,7 @@ async function renderLibrary() {
             <span class="sub">${esc([s.artist, s.rhythm, s.tempo && '♩ ' + s.tempo].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
             <span class="meta">
               <span class="badge st-${s.status}">${STATUS[s.status] || ''}</span>
+              ${s.nordSong ? `<span class="tag nord-chip">Song ${esc(s.nordSong)}</span>` : ''}
               ${s.nord ? `<span class="tag nord-chip">🎹 ${esc(programLabel(s.nord))}</span>` : ''}
               ${(s.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
             </span>
@@ -635,6 +637,7 @@ async function renderSong(id) {
     const fixed = ui.edit || ui.text || ui.original;
     const mode = fixed ? 'full' : ui.view || songView(song);
     const info = [
+      song.nordSong ? `<span class="tag nord-chip" title="Θέση Song στο Nord">Song ${esc(song.nordSong)}</span>` : '',
       keyInfo(),
       song.capo ? `Capo <b>${song.capo}</b>${S.capoShapes ? ' (σχήματα)' : ''}` : '',
       song.rhythm ? `Ρυθμός: <b>${esc(song.rhythm)}</b>` : '',
@@ -1132,6 +1135,7 @@ async function renderSong(id) {
           <label>Κατάσταση<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${song.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         </div>
         <datalist id="rhythms">${RHYTHMS.map((r) => `<option value="${r}">`).join('')}</datalist>
+        <label>Song στο Nord (bank:σελίδα-κουμπί)<input name="nordSong" value="${esc(song.nordSong || '')}" placeholder="π.χ. 5:35" autocomplete="off"></label>
         <div class="row2 nord-row">
           <label>Ήχος Nord (A1–H50)<input name="nord" value="${esc(programLabel(song.nord))}" placeholder="π.χ. B12" autocomplete="off"></label>
           <div class="nord-learn"><button type="button" class="btn sm" data-learn-nord>🎹 Μάθε από το Nord</button>
@@ -1168,6 +1172,9 @@ async function renderSong(id) {
           if (stopLearn) stopLearn();
           if (dlg.returnValue !== 'ok') return;
           const f = new FormData(dlg.querySelector('form'));
+          const slotText = (f.get('nordSong') || '').trim();
+          if (!slotText || parseSongSlot(slotText)) song.nordSong = parseSongSlot(slotText);
+          else toast('Το Song γράφεται σαν 5:35 (bank 1–8, σελίδα 1–10, κουμπί 1–5)· δεν άλλαξε.', 5000);
           const nordText = (f.get('nord') || '').trim();
           if (!nordText) song.nord = null;
           else if (parseProgram(nordText)) song.nord = parseProgram(nordText);
@@ -1424,7 +1431,7 @@ async function renderPlay(id, live = null) {
   function nextSongHtml() {
     const nxt = live.list.items[live.index + 1];
     if (!nxt) return '<div class="next-song muted">Τέλος λίστας 🎉</div>';
-    return `<button class="next-song btn" data-act="next">Επόμενο: <b>${esc(live.titles.get(nxt.songId) || '—')}</b> ›</button>`;
+    return `<button class="next-song btn" data-act="next">Επόμενο: <b>${esc(live.titles.get(nxt.songId) || '—')}</b>${live.slots.get(nxt.songId) ? ` · Song ${esc(live.slots.get(nxt.songId))}` : ''} ›</button>`;
   }
   let raf = 0;
   let lastT = 0;
@@ -1470,6 +1477,7 @@ async function renderPlay(id, live = null) {
       <div class="pb-title"><b>${esc(song.title)}</b>
         <span class="muted small">${esc([keyShown && 'Τον. ' + keyShown, song.capo ? 'Capo ' + song.capo : '', song.rhythm].filter(Boolean).join(' · '))}</span></div>
       <div class="pb-controls">
+        ${song.nordSong ? `<span class="song-slot" title="Θέση Song στο Nord"><small>Song</small> ${esc(song.nordSong)}</span>` : ''}
         ${song.nord ? `<button class="btn sm nord-btn" data-act="nord" title="Στείλε τον ήχο στο Nord">🎹 ${esc(programLabel(song.nord))}</button>` : ''}
         ${viewModeSwitch(st.view || songView(song))}
         ${pinViewButton(song, st.view || songView(song))}
@@ -1864,7 +1872,7 @@ async function renderList(id) {
 
   function itemHtml(it, i) {
     const s = songs.get(it.songId);
-    const sub = s ? [s.artist, playedKey(s) && 'Τον. ' + playedKey(s), s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ') : '';
+    const sub = s ? [s.nordSong && 'Song ' + s.nordSong, s.artist, playedKey(s) && 'Τον. ' + playedKey(s), s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ') : '';
     return `<li data-i="${i}">
       <span class="drag" title="Σύρε για να αλλάξεις σειρά" aria-hidden="true">⠿</span>
       <span class="num">${i + 1}</span>
@@ -2021,7 +2029,7 @@ async function renderList(id) {
           const s = songs.get(it.songId);
           if (!s) return `${k + 1}. —`;
           const key = playedKey(s);
-          return `${k + 1}. ${s.title}${key ? ` (${key})` : ''}${it.note ? ` — ${it.note}` : ''}`;
+          return `${k + 1}. ${s.title}${key ? ` (${key})` : ''}${s.nordSong ? ` [Song ${s.nordSong}]` : ''}${it.note ? ` — ${it.note}` : ''}`;
         });
         const text = [list.name + (list.date ? ' · ' + fmtDate(list.date) : ''), list.notes, '', ...lines].filter((x, k) => x || k === 2).join('\n');
         try {
@@ -2080,7 +2088,9 @@ async function renderLive(listId, index) {
     return;
   }
   index = Math.max(0, Math.min(index, list.items.length - 1));
-  const titles = new Map((await db.all()).map((s) => [s.id, s.title]));
+  const all = await db.all();
+  const titles = new Map(all.map((s) => [s.id, s.title]));
+  const slots = new Map(all.map((s) => [s.id, s.nordSong || '']));
   const songId = list.items[index].songId;
   if (!titles.has(songId)) {
     toast('Το τραγούδι ' + (index + 1) + ' δεν υπάρχει πια');
@@ -2088,7 +2098,7 @@ async function renderLive(listId, index) {
     else location.hash = '#/list/' + listId;
     return;
   }
-  return renderPlay(songId, { list, index, titles });
+  return renderPlay(songId, { list, index, titles, slots });
 }
 
 async function addToListDialog(song) {
@@ -2317,7 +2327,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.9</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.10</p>
   </main>`;
 
   app.onchange = async (e) => {

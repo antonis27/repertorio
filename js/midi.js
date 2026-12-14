@@ -20,6 +20,15 @@ export function programLabel(p) {
   return `${p.msb ?? '-'}/${p.lsb ?? '-'}/${p.pc + 1}`; // ό,τι δεν είναι τυπική θέση του Nord
 }
 
+/**
+ * Θέση Song στο Nord: «5:35» = bank 5, σελίδα 3, κουμπί 5 (banks 1–8, σελίδες 1–10, κουμπιά 1–5).
+ * Δέχεται και «5-35», «5.35», «5 35». Επιστρέφει τη θέση σε μορφή «5:35», αλλιώς ''.
+ */
+export function parseSongSlot(text) {
+  const m = /^\s*([1-8])(?:\s*[:.·\-]\s*|\s+)(10|[1-9])([1-5])\s*$/.exec(String(text || ''));
+  return m ? `${m[1]}:${m[2]}${m[3]}` : '';
+}
+
 /** Τα bytes για αλλαγή ήχου: Bank Select (CC0, CC32) και Program Change. */
 export function programBytes(p, channel = 1) {
   const ch = (channel - 1) & 0x0f;

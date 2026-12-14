@@ -394,6 +394,8 @@ body.play-mode { background: var(--bg); }
 .sent { animation: sent 0.7s ease-out; }
 @keyframes sent { 0% { box-shadow: 0 0 0 0 var(--cue-sound); } 100% { box-shadow: 0 0 0 10px transparent; } }
 .nord-btn { color: var(--cue-sound); font-weight: 700; }
+.song-slot { color: var(--cue-sound); border: 2px solid currentColor; border-radius: 8px; padding: 0 0.45em; font-size: 1.15rem; font-weight: 800; white-space: nowrap; align-self: center; }
+.song-slot small { font-size: 0.65em; font-weight: 600; }
 .nord-row { align-items: end; }
 .nord-learn { display: flex; flex-direction: column; gap: 4px; }
 .midi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 14px; margin-bottom: 8px; }
