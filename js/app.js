@@ -3,7 +3,7 @@ import { createSync } from './sync.js';
 import { SUPABASE } from './config.js';
 import { parseForm, formatForm, suggestForm, formStripHtml } from './form.js';
 import { getToken, driveApi, forgetToken, KEEP as DRIVE_KEEP } from './gdrive.js';
-import { createMidi, parseSongSlot, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
+import { createMidi, parseSongSlot, songSlotLabel, songProgram, parseProgram, programLabel, programBytes, describe as describeMidi, triggerLabel, matches as midiMatches } from './midi.js';
 import * as C from './chords.js';
 import * as P from './chordpro.js';
 import { readShared } from './share.js';
@@ -135,7 +135,7 @@ function newSong(fields) {
     favorite: false,
     notes: '',
     form: '',
-    nordSong: '', // θέση Song στο Nord, π.χ. «5:35»
+    nordSong: '', // θέση Song στο Nord, π.χ. «5.15»
     view: '', // προεπιλεγμένη προβολή: '' (πλήρες) | 'full' | 'guide' | 'lyrics'
     body: '',
     original: null,
@@ -405,7 +405,7 @@ async function renderLibrary() {
             <span class="sub">${esc([s.artist, s.rhythm, s.tempo && '♩ ' + s.tempo].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
             <span class="meta">
               <span class="badge st-${s.status}">${STATUS[s.status] || ''}</span>
-              ${s.nordSong ? `<span class="tag nord-chip">Song ${esc(s.nordSong)}</span>` : ''}
+              ${s.nordSong ? `<span class="tag nord-chip">Song ${esc(songSlotLabel(s.nordSong))}</span>` : ''}
               ${s.nord ? `<span class="tag nord-chip">🎹 ${esc(programLabel(s.nord))}</span>` : ''}
               ${(s.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
             </span>
@@ -637,7 +637,7 @@ async function renderSong(id) {
     const fixed = ui.edit || ui.text || ui.original;
     const mode = fixed ? 'full' : ui.view || songView(song);
     const info = [
-      song.nordSong ? `<span class="tag nord-chip" title="Θέση Song στο Nord">Song ${esc(song.nordSong)}</span>` : '',
+      song.nordSong ? `<span class="tag nord-chip" title="Θέση Song στο Nord">Song ${esc(songSlotLabel(song.nordSong))}</span>` : '',
       keyInfo(),
       song.capo ? `Capo <b>${song.capo}</b>${S.capoShapes ? ' (σχήματα)' : ''}` : '',
       song.rhythm ? `Ρυθμός: <b>${esc(song.rhythm)}</b>` : '',
@@ -817,7 +817,7 @@ async function renderSong(id) {
     return `
       <label class="small">Είδος<select id="ct">${CUE_TYPES.map((t) => `<option value="${t.id}" ${t.id === type ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('')}</select></label>
       <label class="small">Οδηγία<input id="cv" value="${esc(c.text)}" autocomplete="off" placeholder="π.χ. Strings, σιγά, αργά, όλοι μαζί"></label>
-      ${type === 'sound' || !value ? '<div class="small muted">Για αλλαγή ήχου στο Nord με πάτημα, γράψε στο τέλος π.χ. <code>@B12</code></div>' : ''}`;
+      ${type === 'sound' || !value ? '<div class="small muted">Για αλλαγή ήχου στο Nord με πάτημα, γράψε στο τέλος π.χ. <code>@B:12</code></div>' : ''}`;
   }
 
   function bindChordForm(pop, onSave) {
@@ -1135,11 +1135,11 @@ async function renderSong(id) {
           <label>Κατάσταση<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${song.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         </div>
         <datalist id="rhythms">${RHYTHMS.map((r) => `<option value="${r}">`).join('')}</datalist>
-        <label>Song στο Nord (bank:σελίδα-κουμπί)<input name="nordSong" value="${esc(song.nordSong || '')}" placeholder="π.χ. 5:35" autocomplete="off"></label>
+        <label>Song στο Nord (bank.αριθμός, όπως στην οθόνη)<input name="nordSong" value="${esc(songSlotLabel(song.nordSong))}" placeholder="π.χ. 5.15" autocomplete="off"></label>
         <div class="row2 nord-row">
-          <label>Ήχος Nord (A1–H50)<input name="nord" value="${esc(programLabel(song.nord))}" placeholder="π.χ. B12" autocomplete="off"></label>
+          <label>Ήχος Nord (A:11–P:55)<input name="nord" value="${esc(programLabel(song.nord))}" placeholder="π.χ. B:12" autocomplete="off"></label>
           <div class="nord-learn"><button type="button" class="btn sm" data-learn-nord>🎹 Μάθε από το Nord</button>
-            <span class="small muted" id="learnMsg">Άλλαξε ήχο στο Nord και τον γράφει μόνο του.</span></div>
+            <span class="small muted" id="learnMsg">Άλλαξε ήχο ή Song στο Nord και γράφεται μόνο του.</span></div>
         </div>
         <label>Ετικέτες (χωρισμένες με κόμμα)<input name="tags" value="${esc(tagList)}" placeholder="ρεμπέτικο, για μελέτη"></label>
         <label>Πηγή (link)<input name="source" type="url" value="${esc(song.source)}"></label>
@@ -1162,7 +1162,8 @@ async function renderSong(id) {
           stopLearn = () => learnPromise.catch(() => {});
           try {
             const p = await learnPromise;
-            dlg.querySelector('[name=nord]').value = programLabel(p);
+            if (p.msb === 1) dlg.querySelector('[name=nordSong]').value = programLabel(p).replace('Song ', '');
+            else dlg.querySelector('[name=nord]').value = programLabel(p);
             msg.textContent = '✓ ' + programLabel(p);
           } catch (err) {
             msg.textContent = err.message;
@@ -1174,11 +1175,11 @@ async function renderSong(id) {
           const f = new FormData(dlg.querySelector('form'));
           const slotText = (f.get('nordSong') || '').trim();
           if (!slotText || parseSongSlot(slotText)) song.nordSong = parseSongSlot(slotText);
-          else toast('Το Song γράφεται σαν 5:35 (bank 1–8, σελίδα 1–10, κουμπί 1–5)· δεν άλλαξε.', 5000);
+          else toast('Το Song γράφεται σαν 5.15 (bank 1–8, αριθμός 1–50)· δεν άλλαξε.', 5000);
           const nordText = (f.get('nord') || '').trim();
           if (!nordText) song.nord = null;
           else if (parseProgram(nordText)) song.nord = parseProgram(nordText);
-          else toast('Ο ήχος του Nord γράφεται σαν A1 έως H50· δεν άλλαξε.', 5000);
+          else toast('Ο ήχος του Nord γράφεται σαν A:11 έως P:55· δεν άλλαξε.', 5000);
           song.title = f.get('title').trim() || 'Χωρίς τίτλο';
           song.artist = f.get('artist').trim();
           song.composer = f.get('composer').trim();
@@ -1477,7 +1478,7 @@ async function renderPlay(id, live = null) {
       <div class="pb-title"><b>${esc(song.title)}</b>
         <span class="muted small">${esc([keyShown && 'Τον. ' + keyShown, song.capo ? 'Capo ' + song.capo : '', song.rhythm].filter(Boolean).join(' · '))}</span></div>
       <div class="pb-controls">
-        ${song.nordSong ? `<span class="song-slot" title="Θέση Song στο Nord"><small>Song</small> ${esc(song.nordSong)}</span>` : ''}
+        ${song.nordSong ? `<button class="song-slot" data-act="song" title="Στείλε το Song στο Nord"><small>Song</small> ${esc(songSlotLabel(song.nordSong))}</button>` : ''}
         ${song.nord ? `<button class="btn sm nord-btn" data-act="nord" title="Στείλε τον ήχο στο Nord">🎹 ${esc(programLabel(song.nord))}</button>` : ''}
         ${viewModeSwitch(st.view || songView(song))}
         ${pinViewButton(song, st.view || songView(song))}
@@ -1545,6 +1546,7 @@ async function renderPlay(id, live = null) {
     }
     else if (act === 'scroll') return toggleScroll();
     else if (act === 'next' || act === 'prev') return goTo(live.index + (act === 'next' ? 1 : -1));
+    else if (act === 'song') return sendNord(songSlotLabel(song.nordSong), e.target.closest('button'));
     else if (act === 'nord') return sendNord(programLabel(song.nord), e.target.closest('button'));
     else if (act === 'sp-' || act === 'sp+') {
       S.scrollSpeed = Math.max(5, Math.min(200, S.scrollSpeed + (act === 'sp+' ? 5 : -5)));
@@ -1586,7 +1588,9 @@ async function renderPlay(id, live = null) {
   let offMidi = () => {};
   if (midi.cfg().enabled) {
     midi.connect().then(() => {
-      if (song.nord && midi.cfg().autoSend) sendNord(programLabel(song.nord), null, true);
+      // Πρώτα το Song του τραγουδιού· αν δεν έχει, ο ήχος του.
+      const ref = song.nordSong ? songSlotLabel(song.nordSong) : programLabel(song.nord);
+      if (ref && midi.cfg().autoSend) sendNord(ref, null, true);
       offMidi = midi.onMessage((m) => {
         const c = midi.cfg();
         if (midiMatches(c.nextTrigger, m)) {
@@ -1624,9 +1628,12 @@ function midiStatusText(st) {
   return '';
 }
 
-/** Στέλνει ήχο («B12») στο Nord. Το κουμπί/οδηγία που πατήθηκε αναβοσβήνει. */
+/** «5.15» είναι Song, «B:12» ήχος. */
+const parseRef = (ref) => (/^\s*\d/.test(ref) ? songProgram(ref) : parseProgram(ref));
+
+/** Στέλνει ήχο («B:12») ή Song («5.15») στο Nord. Το κουμπί/οδηγία που πατήθηκε αναβοσβήνει. */
 async function sendNord(ref, el = null, quiet = false) {
-  const p = parseProgram(ref);
+  const p = parseRef(ref);
   if (!p) return;
   const st = await midi.connect();
   if (st !== 'ready') {
@@ -1692,8 +1699,8 @@ async function renderMidi() {
       ${ready ? `
       <section>
         <h2>Δοκιμή αποστολής</h2>
-        <p class="small muted">Γράψε θέση ήχου του Nord (bank A–H, program 1–50) και πάτα «Στείλε». Το Nord πρέπει να αλλάξει ήχο.</p>
-        <div class="row-actions"><input id="testProg" value="A1" class="short" autocomplete="off"> <button class="btn primary" data-act="test">Στείλε</button></div>
+        <p class="small muted">Γράψε θέση ήχου (π.χ. A:11) ή Song (π.χ. 5.15) και πάτα «Στείλε». Το Nord πρέπει να αλλάξει.</p>
+        <div class="row-actions"><input id="testProg" value="A:11" class="short" autocomplete="off"> <button class="btn primary" data-act="test">Στείλε</button></div>
         <p class="small muted mono" id="sentBytes"></p>
       </section>
       <section>
@@ -1713,8 +1720,8 @@ async function renderMidi() {
         <ul class="small">
           <li>Καλώδιο <b>USB-C σε USB-B</b> (OTG) από το tablet/κινητό στη θύρα USB του Nord. Στον υπολογιστή, κανονικό καλώδιο USB.</li>
           <li>Στο μενού <b>MIDI</b> του Nord: το κανάλι (Global Channel) ίδιο με αυτό εδώ, και το Program Change ενεργό για αποστολή και λήψη.</li>
-          <li>Ήχος ανά τραγούδι: στο τραγούδι, «ℹ Στοιχεία» → «Ήχος Nord» (π.χ. B12) ή «Μάθε από το Nord».</li>
-          <li>Αλλαγή ήχου μέσα στο τραγούδι: οδηγία «Ήχος» με <code>@B12</code> στο τέλος, π.χ. <code>Ήχος: Strings @B12</code>. Στο παίξιμο την πατάς και αλλάζει ο ήχος.</li>
+          <li>Ήχος ανά τραγούδι: στο τραγούδι, «ℹ Στοιχεία» → «Song στο Nord» (π.χ. 5.15) ή «Ήχος Nord» (π.χ. B:12), ή «Μάθε από το Nord».</li>
+          <li>Αλλαγή ήχου μέσα στο τραγούδι: οδηγία «Ήχος» με <code>@B:12</code> στο τέλος, π.χ. <code>Ήχος: Strings @B:12</code>. Στο παίξιμο την πατάς και αλλάζει ο ήχος.</li>
           <li>Λειτουργεί σε Chrome/Edge (υπολογιστής, Android). Όχι σε iPhone/iPad.</li>
         </ul>
       </section>
@@ -1752,8 +1759,8 @@ async function renderMidi() {
       return draw();
     }
     if (act === 'test') {
-      const p = parseProgram(app.querySelector('#testProg').value);
-      if (!p) return toast('Γράψε από A1 έως H50');
+      const p = parseRef(app.querySelector('#testProg').value);
+      if (!p) return toast('Γράψε ήχο (A:11–P:55) ή Song (1.1–8.50)');
       const ok = midi.sendProgram(p);
       app.querySelector('#sentBytes').textContent = ok
         ? `Στάλθηκε στο «${midi.outputName()}»: ${programBytes(p, midi.cfg().channel).map(hex).join(' · ')}`
@@ -1872,7 +1879,7 @@ async function renderList(id) {
 
   function itemHtml(it, i) {
     const s = songs.get(it.songId);
-    const sub = s ? [s.nordSong && 'Song ' + s.nordSong, s.artist, playedKey(s) && 'Τον. ' + playedKey(s), s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ') : '';
+    const sub = s ? [s.nordSong && 'Song ' + songSlotLabel(s.nordSong), s.artist, playedKey(s) && 'Τον. ' + playedKey(s), s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ') : '';
     return `<li data-i="${i}">
       <span class="drag" title="Σύρε για να αλλάξεις σειρά" aria-hidden="true">⠿</span>
       <span class="num">${i + 1}</span>
@@ -2029,7 +2036,7 @@ async function renderList(id) {
           const s = songs.get(it.songId);
           if (!s) return `${k + 1}. —`;
           const key = playedKey(s);
-          return `${k + 1}. ${s.title}${key ? ` (${key})` : ''}${s.nordSong ? ` [Song ${s.nordSong}]` : ''}${it.note ? ` — ${it.note}` : ''}`;
+          return `${k + 1}. ${s.title}${key ? ` (${key})` : ''}${s.nordSong ? ` [Song ${songSlotLabel(s.nordSong)}]` : ''}${it.note ? ` — ${it.note}` : ''}`;
         });
         const text = [list.name + (list.date ? ' · ' + fmtDate(list.date) : ''), list.notes, '', ...lines].filter((x, k) => x || k === 2).join('\n');
         try {
@@ -2090,7 +2097,7 @@ async function renderLive(listId, index) {
   index = Math.max(0, Math.min(index, list.items.length - 1));
   const all = await db.all();
   const titles = new Map(all.map((s) => [s.id, s.title]));
-  const slots = new Map(all.map((s) => [s.id, s.nordSong || '']));
+  const slots = new Map(all.map((s) => [s.id, songSlotLabel(s.nordSong)]));
   const songId = list.items[index].songId;
   if (!titles.has(songId)) {
     toast('Το τραγούδι ' + (index + 1) + ' δεν υπάρχει πια');
@@ -2327,7 +2334,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.10</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.11</p>
   </main>`;
 
   app.onchange = async (e) => {

@@ -29,8 +29,8 @@ export const CUE_TYPES = [
 
 /**
  * Οδηγία -> { type, text, icon, display, nord }.
- * Στο τέλος μιας οδηγίας μπορεί να υπάρχει ήχος του Nord: «Ήχος: Strings @B12».
- * text = όπως γράφτηκε (για επεξεργασία), display = χωρίς το @B12, nord = «B12».
+ * Στο τέλος μιας οδηγίας μπορεί να υπάρχει ήχος του Nord: «Ήχος: Strings @B:12».
+ * text = όπως γράφτηκε (για επεξεργασία), display = χωρίς το @B:12, nord = «B:12».
  */
 export function parseCue(value) {
   const v = String(value || '');
@@ -41,9 +41,9 @@ export function parseCue(value) {
     c = { type: t.id, text: m[2], icon: t.icon };
   } else if (/^[x×]\s?\d+$|^\d+\s?[x×]$/i.test(v.trim())) c = { type: 'repeat', text: v.trim(), icon: '🔁' };
   else c = { type: 'note', text: v, icon: '📝' };
-  const n = /\s*@\s*([A-Ha-h])\s*[:\-·]?\s*(\d{1,2})\s*$/.exec(c.text);
+  const n = /\s*@\s*([A-Pa-p])\s*[:.\-·]?\s*([1-5][1-5])\s*$/.exec(c.text);
   c.display = n ? c.text.slice(0, n.index) : c.text;
-  c.nord = n && +n[2] >= 1 && +n[2] <= 50 ? n[1].toUpperCase() + +n[2] : null;
+  c.nord = n ? `${n[1].toUpperCase()}:${n[2]}` : null;
   return c;
 }
 

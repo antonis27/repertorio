@@ -1,32 +1,52 @@
 // Σύνδεση με το Nord Stage 3 (ή άλλο όργανο) μέσω Web MIDI.
 // Δουλεύει σε Chrome/Edge (υπολογιστής και Android, με καλώδιο USB-OTG). Όχι σε iPhone/iPad.
 //
-// Nord Stage 3 (εγχειρίδιο, «Bank Select»): CC0 = 0, CC32 = 0–7 (banks A–H), και μετά
-// Program Change 0–49 (50 programs ανά bank).
+// Αρίθμηση του Nord Stage 3, όπως τη στέλνει και τη δέχεται το όργανο (μετρημένη στο ίδιο το Nord, όχι στο παλιό
+// εγχειρίδιο). Το Global Channel στο μενού MIDI πρέπει να είναι ανοιχτό (π.χ. 1).
+//   Program: CC0 = 0, CC32 = ομάδα 0–3, Program Change 0–124. Θέση = ομάδα*125 + PC (0–399, banks A–P των 25).
+//   Song:    CC0 = 1, CC32 = 0–15, Program Change = (Song στην ομάδα)*5 + μέρος. 25 Songs ανά ομάδα, 400 συνολικά.
 const CFG_KEY = 'chordbook.midi';
-const BANKS = 'ABCDEFGH';
+const BANKS = 'ABCDEFGHIJKLMNOP';
 
-// ---------- Ονόματα ήχων: «B12» <-> { msb: 0, lsb: 1, pc: 11 } ----------
+// ---------- Ήχοι: «B:12» (bank B, σελίδα 1, κουμπί 2) <-> { msb: 0, lsb, pc } ----------
 export function parseProgram(text) {
-  const m = /^\s*([A-Ha-h])\s*[:\-·]?\s*(\d{1,2})\s*$/.exec(String(text || ''));
+  const m = /^\s*([A-Pa-p])\s*[:.\-·]?\s*([1-5])([1-5])\s*$/.exec(String(text || ''));
   if (!m) return null;
-  const n = +m[2];
-  if (n < 1 || n > 50) return null;
-  return { msb: 0, lsb: BANKS.indexOf(m[1].toUpperCase()), pc: n - 1 };
+  const i = BANKS.indexOf(m[1].toUpperCase()) * 25 + (m[2] - 1) * 5 + (m[3] - 1);
+  return { msb: 0, lsb: Math.floor(i / 125), pc: i % 125 };
 }
 export function programLabel(p) {
   if (!p) return '';
-  if ((p.msb || 0) === 0 && p.lsb >= 0 && p.lsb < 8 && p.pc >= 0 && p.pc < 50) return BANKS[p.lsb] + (p.pc + 1);
-  return `${p.msb ?? '-'}/${p.lsb ?? '-'}/${p.pc + 1}`; // ό,τι δεν είναι τυπική θέση του Nord
+  const msb = p.msb || 0;
+  if (msb === 0) {
+    const i = p.lsb * 125 + p.pc;
+    if (p.pc < 125 && i >= 0 && i < 400) return `${BANKS[Math.floor(i / 25)]}:${Math.floor((i % 25) / 5) + 1}${(i % 5) + 1}`;
+  }
+  if (msb === 1) {
+    const i = p.lsb * 25 + Math.floor(p.pc / 5);
+    if (p.pc < 125 && i >= 0 && i < 400) return `Song ${Math.floor(i / 50) + 1}.${(i % 50) + 1}`;
+  }
+  return `${p.msb ?? '-'}/${p.lsb ?? '-'}/${p.pc + 1}`; // ό,τι δεν είναι γνωστή θέση του Nord
 }
 
-/**
- * Θέση Song στο Nord: «5:35» = bank 5, σελίδα 3, κουμπί 5 (banks 1–8, σελίδες 1–10, κουμπιά 1–5).
- * Δέχεται και «5-35», «5.35», «5 35». Επιστρέφει τη θέση σε μορφή «5:35», αλλιώς ''.
- */
+// ---------- Songs: «5.15» = bank 5, Song 15 (όπως το δείχνει η οθόνη του Nord) ----------
+/** Ό,τι έγραψε ο χρήστης («5.15», «5 15», «5-15») σε «5.15», αλλιώς ''. */
 export function parseSongSlot(text) {
-  const m = /^\s*([1-8])(?:\s*[:.·\-]\s*|\s+)(10|[1-9])([1-5])\s*$/.exec(String(text || ''));
-  return m ? `${m[1]}:${m[2]}${m[3]}` : '';
+  const m = /^\s*([1-8])(?:\s*[:.·,\-]\s*|\s+)(\d{1,2})\s*$/.exec(String(text || ''));
+  return m && +m[2] >= 1 && +m[2] <= 50 ? `${m[1]}.${+m[2]}` : '';
+}
+/** Αποθηκευμένη τιμή -> ετικέτα. Η έκδοση 1.10 έγραφε «5:35» (σελίδα 3, κουμπί 5)· αυτό είναι το «5.15». */
+export function songSlotLabel(stored) {
+  const old = /^([1-8]):(10|[1-9])([1-5])$/.exec(String(stored || ''));
+  return old ? `${old[1]}.${(old[2] - 1) * 5 + +old[3]}` : parseSongSlot(stored);
+}
+/** Η αλλαγή MIDI που διαλέγει ένα Song (ξεκινάει από το μέρος 1). */
+export function songProgram(slot) {
+  const label = songSlotLabel(slot);
+  if (!label) return null;
+  const [bank, num] = label.split('.').map(Number);
+  const i = (bank - 1) * 50 + (num - 1);
+  return { msb: 1, lsb: Math.floor(i / 25), pc: (i % 25) * 5 };
 }
 
 /** Τα bytes για αλλαγή ήχου: Bank Select (CC0, CC32) και Program Change. */
@@ -77,7 +97,7 @@ export function matches(t, m) {
   if (!t || !m || t.ch !== m.ch) return false;
   if (t.kind === 'cc') return m.kind === 'cc' && m.num === t.num && m.val >= 64;
   if (t.kind === 'note') return m.kind === 'note' && m.num === t.num;
-  if (t.kind === 'program') return m.kind === 'program' && m.pc === t.pc && m.lsb === t.lsb;
+  if (t.kind === 'program') return m.kind === 'program' && m.pc === t.pc && m.lsb === t.lsb && (m.msb || 0) === (t.msb || 0);
   return false;
 }
 

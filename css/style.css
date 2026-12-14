@@ -394,6 +394,7 @@ body.play-mode { background: var(--bg); }
 .sent { animation: sent 0.7s ease-out; }
 @keyframes sent { 0% { box-shadow: 0 0 0 0 var(--cue-sound); } 100% { box-shadow: 0 0 0 10px transparent; } }
 .nord-btn { color: var(--cue-sound); font-weight: 700; }
+button.song-slot { background: transparent; font-family: inherit; cursor: pointer; }
 .song-slot { color: var(--cue-sound); border: 2px solid currentColor; border-radius: 8px; padding: 0 0.45em; font-size: 1.15rem; font-weight: 800; white-space: nowrap; align-self: center; }
 .song-slot small { font-size: 0.65em; font-weight: 600; }
 .nord-row { align-items: end; }
