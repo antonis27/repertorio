@@ -270,6 +270,14 @@ dialog {
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .meta-form h2 { margin-bottom: 14px; }
+.bulk-list { list-style: none; margin: 4px 0; padding: 0; max-height: 45vh; overflow-y: auto; }
+.bulk-list label { display: flex; flex-direction: row; align-items: center; gap: 10px; margin: 0; padding: 8px 4px; border-bottom: 1px solid var(--line); color: var(--text); cursor: pointer; }
+.bulk-list input { width: auto; flex: none; }
+.nord-tr { position: fixed; z-index: 40; right: 12px; bottom: calc(100px + env(safe-area-inset-bottom)); background: var(--warn); color: #fff; font-weight: 800; border-radius: 99px; padding: 6px 14px; box-shadow: var(--shadow); }
+button.nord-tr.ask { left: 12px; right: 12px; max-width: 520px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border: 3px solid #fff; border-radius: 14px; padding: 14px 16px; font-family: inherit; font-size: 1.25rem; text-align: left; cursor: pointer; }
+.nord-tr.ask span { font-size: 0.95rem; background: #fff; color: #7c2d12; border-radius: 99px; padding: 4px 12px; }
+:root[data-theme='dark'] .nord-tr, .stage .nord-tr { color: #1a1200; }
+button.nord-chip { border: 0; font-family: inherit; cursor: pointer; }
 
 #toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .toast { background: #222; color: #fff; padding: 10px 16px; border-radius: 99px; font-size: 0.92rem; box-shadow: var(--shadow); }
