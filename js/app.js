@@ -1145,7 +1145,7 @@ async function renderSong(id) {
         </div>
         <datalist id="rhythms">${RHYTHMS.map((r) => `<option value="${r}">`).join('')}</datalist>
         <label>Song στο Nord (bank.αριθμός, όπως στην οθόνη)<input name="nordSong" value="${esc(songSlotLabel(song.nordSong))}" placeholder="π.χ. 5.15" autocomplete="off"></label>
-        <label>Transpose στο Nord (για υπενθύμιση)<select name="nordTranspose">${[6, 5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5, -6].map((n) => `<option value="${n}" ${(song.nordTranspose || 0) === n ? 'selected' : ''}>${n ? signed(n) : 'Κανένα'}</option>`).join('')}</select></label>
+        <label>Transpose στο Nord (για υπενθύμιση)<select name="nordTranspose">${[6, 5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5, -6].map((n) => `<option value="${n}" ${nordTr(song) === n ? 'selected' : ''}>${n ? signed(n) : 'Κανένα'}</option>`).join('')}</select></label>
         <div class="row2 nord-row">
           <label>Ήχος Nord (A:11–P:55)<input name="nord" value="${esc(programLabel(song.nord))}" placeholder="π.χ. B:12" autocomplete="off"></label>
           <div class="nord-learn"><button type="button" class="btn sm" data-learn-nord>🎹 Μάθε από το Nord</button>
@@ -1654,6 +1654,9 @@ function autoSendNord(song) {
 
 // Υπενθύμιση για το Transpose του Nord. Η εφαρμογή δεν μπορεί να το διαβάσει από το όργανο,
 // οπότε κρατάει ποιες τιμές μπορεί να έχει τώρα και ζητάει επιβεβαίωση όταν δεν ταιριάζουν με το τραγούδι.
+// Η τιμή μπορεί να έρθει από backup ή συγχρονισμό: δεχόμαστε μόνο ακέραιο -6..+6.
+const nordTr = (song) => Math.max(-6, Math.min(6, Math.trunc(+song.nordTranspose) || 0));
+
 const TR_KEY = 'chordbook.nordTr';
 const nordTrState = () => {
   try {
@@ -1663,7 +1666,7 @@ const nordTrState = () => {
   return [0];
 };
 function nordTrHtml(song) {
-  const want = song.nordTranspose || 0;
+  const want = nordTr(song);
   const maybe = nordTrState();
   if (maybe.some((v) => v !== want)) {
     if (!maybe.includes(want)) localStorage.setItem(TR_KEY, JSON.stringify([...maybe, want]));
@@ -1672,7 +1675,7 @@ function nordTrHtml(song) {
   }
   return want ? `<div class="nord-tr">Nord Transpose ${signed(want)}</div>` : '';
 }
-const nordTrDone = (song) => localStorage.setItem(TR_KEY, JSON.stringify([song.nordTranspose || 0]));
+const nordTrDone = (song) => localStorage.setItem(TR_KEY, JSON.stringify([nordTr(song)]));
 
 /** «5.15» είναι Song, «B:12» ήχος. */
 const parseRef = (ref) => (/^\s*\d/.test(ref) ? songProgram(ref) : parseProgram(ref));
@@ -1925,7 +1928,7 @@ async function renderList(id) {
 
   function itemHtml(it, i) {
     const s = songs.get(it.songId);
-    const sub = s ? [s.nordSong && 'Song ' + songSlotLabel(s.nordSong), s.nordTranspose && 'Nord Transpose ' + signed(s.nordTranspose), s.artist, playedKey(s) && 'Τον. ' + playedKey(s), s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ') : '';
+    const sub = s ? [s.nordSong && 'Song ' + songSlotLabel(s.nordSong), nordTr(s) && 'Nord Transpose ' + signed(nordTr(s)), s.artist, playedKey(s) && 'Τον. ' + playedKey(s), s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ') : '';
     return `<li data-i="${i}">
       <span class="drag" title="Σύρε για να αλλάξεις σειρά" aria-hidden="true">⠿</span>
       <span class="num">${i + 1}</span>
@@ -2025,7 +2028,7 @@ async function renderList(id) {
           ok.textContent = picked.size ? `Προσθήκη (${picked.size})` : 'Προσθήκη';
         };
         const fill = () => {
-          ul.innerHTML = visible().map((s) => `<li><label><input type="checkbox" value="${s.id}" ${picked.has(s.id) || inList.has(s.id) ? 'checked' : ''} ${inList.has(s.id) ? 'disabled' : ''}>
+          ul.innerHTML = visible().map((s) => `<li><label><input type="checkbox" value="${esc(s.id)}" ${picked.has(s.id) || inList.has(s.id) ? 'checked' : ''} ${inList.has(s.id) ? 'disabled' : ''}>
             <span>${esc(s.title)} <span class="muted small">${esc(s.artist || '')}${inList.has(s.id) ? ' · ήδη στη λίστα' : ''}</span></span></label></li>`).join('')
             || '<li class="muted small">Δεν βρέθηκε τραγούδι.</li>';
           sync();
@@ -2146,7 +2149,7 @@ async function renderList(id) {
           const s = songs.get(it.songId);
           if (!s) return `${k + 1}. —`;
           const key = playedKey(s);
-          return `${k + 1}. ${s.title}${key ? ` (${key})` : ''}${s.nordSong ? ` [Song ${songSlotLabel(s.nordSong)}]` : ''}${s.nordTranspose ? ` [Nord Transpose ${signed(s.nordTranspose)}]` : ''}${it.note ? ` — ${it.note}` : ''}`;
+          return `${k + 1}. ${s.title}${key ? ` (${key})` : ''}${s.nordSong ? ` [Song ${songSlotLabel(s.nordSong)}]` : ''}${nordTr(s) ? ` [Nord Transpose ${signed(nordTr(s))}]` : ''}${it.note ? ` — ${it.note}` : ''}`;
         });
         const text = [list.name + (list.date ? ' · ' + fmtDate(list.date) : ''), list.notes, '', ...lines].filter((x, k) => x || k === 2).join('\n');
         try {
@@ -2444,7 +2447,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.12</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.13</p>
   </main>`;
 
   app.onchange = async (e) => {
