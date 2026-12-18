@@ -201,6 +201,7 @@ label.chk, label.radio { display: inline-flex; align-items: center; gap: 6px; co
 .ly { white-space: pre-wrap; }
 .ly:empty::after { content: '\00a0'; }
 .chord-only .ly { display: none; }
+.ch .bar { display: inline-block; margin-right: 0.3em; font-weight: 400; color: var(--muted); }
 .mk { display: inline-block; margin-right: 0.3em; border-radius: 4px; }
 .mk.chord.invalid { color: var(--warn); text-decoration: underline dotted; }
 .mk.cue {

@@ -2447,7 +2447,7 @@ async function renderSettings() {
         <button class="btn" data-act="exportCho">⬇ Όλα σε ChordPro</button>
       </div>
     </section>
-    <p class="small muted">Ρεπερτόριο · έκδοση 1.13</p>
+    <p class="small muted">Ρεπερτόριο · έκδοση 1.14</p>
   </main>`;
 
   app.onchange = async (e) => {

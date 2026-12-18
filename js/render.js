@@ -69,6 +69,10 @@ export function renderSheet(body, opts = {}) {
   const lines = parseBody(body);
   let html = '';
   let inSection = false;
+  // Διαστολές (|) σε γραμμές μόνο με συγχορδίες: φαίνονται μόνο στα τραγούδια που έχουν {x_bars}.
+  const showBars = lines.some((l) => l.type === 'directive' && l.name === 'x_bars');
+  const barsHtml = (str) =>
+    (str.match(/\|\|:|:\|\||\|\||\|/g) || []).map((b) => `<span class="bar">${esc(b)}</span>`).join('');
 
   const chordLabel = (v) => displayChord(transposeChord(v, offset, preferFlat), notation);
 
@@ -120,11 +124,13 @@ export function renderSheet(body, opts = {}) {
 
     cls.push('has-ch');
     // Χωρίς γράμματα/αριθμούς (μόνο κενά ή |): δείχνουμε μόνο τη σειρά των συγχορδιών.
-    if (!/[\p{L}\p{N}]/u.test(l.text)) cls.push('chord-only');
+    const chordOnly = !/[\p{L}\p{N}]/u.test(l.text);
+    if (chordOnly) cls.push('chord-only');
+    const bars = (str) => (showBars && chordOnly ? barsHtml(str) : '');
     const positions = [...new Set(marks.map((m) => Math.min(m.pos, l.text.length)))].sort((a, b) => a - b);
     let segs = '';
     if (positions[0] > 0) {
-      segs += `<span class="seg" data-start="0" data-end="${positions[0]}"><span class="ch"></span><span class="ly">${esc(l.text.slice(0, positions[0]))}</span></span>`;
+      segs += `<span class="seg" data-start="0" data-end="${positions[0]}"><span class="ch">${bars(l.text.slice(0, positions[0]))}</span><span class="ly">${esc(l.text.slice(0, positions[0]))}</span></span>`;
     }
     positions.forEach((p, k) => {
       const end = k + 1 < positions.length ? positions[k + 1] : l.text.length;
@@ -140,7 +146,7 @@ export function renderSheet(body, opts = {}) {
           return `<span class="mk chord${corr}${bad}" data-li="${li}" data-mi="${m.mi}">${esc(chordLabel(m.value))}</span>`;
         })
         .join('');
-      segs += `<span class="seg" data-start="${p}" data-end="${end}"><span class="ch">${mk}</span><span class="ly">${esc(l.text.slice(p, end))}</span></span>`;
+      segs += `<span class="seg" data-start="${p}" data-end="${end}"><span class="ch">${mk}${bars(l.text.slice(p, end))}</span><span class="ly">${esc(l.text.slice(p, end))}</span></span>`;
     });
     html += `<div class="${cls.join(' ')}" data-li="${li}">${segs}${removedHtml}</div>`;
   });
